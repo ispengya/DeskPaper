@@ -1,0 +1,136 @@
+import CoreGraphics
+import Foundation
+
+enum Lane: String, CaseIterable, Codable, Identifiable {
+    case todo = "待办", active = "进行中", done = "已完成", memo = "随记"
+    var id: Self { self }
+}
+
+enum SheetShape: String, CaseIterable, Codable {
+    case square = "方形", strip = "长条", circle = "圆形", torn = "撕边"
+    var size: CGSize {
+        switch self {
+        case .square: return CGSize(width: 284, height: 284)
+        case .strip: return CGSize(width: 348, height: 146)
+        case .circle: return CGSize(width: 272, height: 272)
+        case .torn: return CGSize(width: 282, height: 312)
+        }
+    }
+}
+
+enum Tint: String, Codable, CaseIterable {
+    case lemon = "奶黄", peach = "樱粉", blue = "雾蓝", green = "浅绿", violet = "淡紫", cream = "米白"
+    var hex: Int {
+        switch self {
+        case .lemon: return 0xFFE79B
+        case .peach: return 0xFFCFC7
+        case .blue: return 0xC6E5FB
+        case .green: return 0xD9EDB4
+        case .violet: return 0xE3D7FF
+        case .cream: return 0xFFF0D6
+        }
+    }
+}
+enum Typeface: String, Codable, CaseIterable {
+    case pen = "手写体", system = "系统字体", song = "宋体", kai = "楷体", mono = "等宽字体"
+}
+struct PaperStyle: Codable, Equatable {
+    var shape: SheetShape = .square
+    var tint: Tint = .lemon
+    var face: Typeface = .pen
+    var size: Double = 21
+    var ink = 0x382C23
+    var tape = true
+    var shadow = true
+}
+
+struct Line: Identifiable {
+    let id: Int
+    var body: String
+    var checked: Bool?
+    var heading = 0
+    var bullet: String?
+    static let task = /^\s*[-+*]\s+\[([ xX])\](?:\s+|$)/
+    init(_ index: Int, _ string: String) {
+        id = index
+        body = string
+        if let m = string.firstMatch(of: Self.task) {
+            checked = m.1 != " "
+            body.removeFirst(m.0.count)
+        } else if let m = string.firstMatch(of: /^(#{1,6})\s+/) {
+            heading = m.1.count
+            body.removeFirst(m.0.count)
+        } else if let m = string.firstMatch(of: /^\s*([-+*]|[0-9]+[.)])\s+/) {
+            bullet = m.1.count == 1 ? "•" : String(m.1)
+            body.removeFirst(m.0.count)
+        }
+    }
+}
+
+struct Note: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var text = ""
+    var style = PaperStyle()
+    var origin: CGPoint = .zero
+    var manual: Lane = .memo
+    var sample = false
+    var rows: [Substring] { text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) }
+    var lines: [Line] { rows.enumerated().map { Line($0.offset, String($0.element)) } }
+    var progress: (done: Int, total: Int) {
+        let states = lines.compactMap(\.checked)
+        return (states.filter { $0 }.count, states.count)
+    }
+    var lane: Lane {
+        let p = progress
+        if p.total == 0 { return manual }
+        return p.done == 0 ? .todo : p.total == p.done ? .done : .active
+    }
+    mutating func toggle(_ index: Int) {
+        let lines = rows
+        guard lines.indices.contains(index), let match = lines[index].firstMatch(of: Line.task) else { return }
+        let mark = match.1
+        text.replaceSubrange(mark.startIndex..<mark.endIndex, with: mark == " " ? "x" : " ")
+    }
+}
+
+struct Library: Codable, Equatable {
+    var notes: [Note] = []   // Back to front, independently of board lanes.
+    var defaults = PaperStyle()
+    var openBoard = true
+    var shareSpaces = true
+
+    static func examples(in rect: CGRect) -> Library {
+        func demo(_ text: String, _ style: PaperStyle, _ x: CGFloat, _ y: CGFloat, _ lane: Lane = .memo) -> Note {
+            let size = style.shape.size
+            let origin = CGPoint(x: rect.minX + x * (rect.width - size.width),
+                                 y: rect.maxY - size.height - y * (rect.height - size.height))
+            return Note(text: text, style: style, origin: origin, manual: lane, sample: true)
+        }
+        return Library(notes: [
+            demo("# 今天要做的事\n- [x] 整理照片\n- [ ] 寄明信片\n- [ ] 下班前去 **花店**", .init(), 0.04, 0.08),
+            demo("下班记得取快递！", .init(shape: .strip, tint: .peach, size: 25), 0.16, 0.37, .todo),
+            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, face: .system, size: 18), 0.91, 0.06),
+            demo("# 早晨清单\n- [x] 浇花\n- [x] 晨跑", .init(shape: .torn, tint: .green), 0.77, 0.66),
+            demo("# 慢一点\n去街角喝杯咖啡，\n给自己留一个下午。", .init(shape: .circle, tint: .cream, size: 18), 0.95, 0.83)
+        ])
+    }
+}
+
+struct LibraryFile {
+    let url: URL
+    func read() throws -> Library? {
+        do { return try JSONDecoder().decode(Library.self, from: Data(contentsOf: url)) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+    func write(_ library: Library) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(library).write(to: url, options: .atomic)
+    }
+}
+
+func clamped(_ point: CGPoint, size: CGSize, in rect: CGRect) -> CGPoint {
+    CGPoint(x: max(rect.minX, min(point.x, rect.maxX - size.width)),
+            y: max(rect.minY, min(point.y, rect.maxY - size.height)))
+}

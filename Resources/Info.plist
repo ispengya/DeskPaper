@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>app.deskpaper.mac</string>
+  <key>CFBundleName</key><string>DeskPaper</string>
+  <key>CFBundleExecutable</key><string>DeskPaper</string>
+  <key>CFBundleIconFile</key><string>DeskPaper.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>app.deskpaper.new</string>
+    <key>CFBundleURLSchemes</key><array><string>deskpaper</string></array>
+  </dict></array>
+</dict></plist>
