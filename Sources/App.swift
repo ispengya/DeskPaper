@@ -26,17 +26,18 @@ import SwiftUI
         }
         installMenus()
         let frame = NSScreen.main!.visibleFrame
-        let rect = NSRect(x:0,y:0,width:min(1150,frame.width-60),height:min(752,frame.height-55))
+        let rect = NSRect(x:0,y:0,width:min(1150,frame.width-60),height:min(671,frame.height-55))
         main = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         main.title = "DeskPaper"
+        main.collectionBehavior = [.primary]
         main.titleVisibility = .hidden
         main.titlebarAppearsTransparent = true
         main.isReleasedWhenClosed = false
         main.isMovableByWindowBackground = true
-        main.contentView = NSHostingView(rootView: MainView(store:workspace).padding(.top,2))
+        main.contentView = NSHostingView(rootView: MainView(store:workspace).ignoresSafeArea())
         main.setContentSize(rect.size)
         main.center()
-        main.setFrameAutosaveName("DeskPaperMain")
+        main.setFrameAutosaveName("DeskPaperWorkspace")
         workspace.main = main
         workspace.library.notes.forEach(workspace.install)
         if requests.isEmpty {

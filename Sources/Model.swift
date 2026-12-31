@@ -38,10 +38,19 @@ struct PaperStyle: Codable, Equatable {
     var shape: SheetShape = .square
     var tint: Tint = .lemon
     var face: Typeface = .pen
-    var size: Double = 21
+    var size: Double = 24
     var ink = 0x382C23
     var tape = true
     var shadow = true
+    var sketch: Sketch?
+    var ruled: Bool?
+    var tilt: Double {
+        switch tint {
+        case .lemon, .peach: return -3
+        case .green, .cream: return 2.4
+        default: return 1.3
+        }
+    }
 }
 
 struct Line: Identifiable {
@@ -108,10 +117,12 @@ struct Library: Codable, Equatable {
         }
         return Library(notes: [
             demo("# 今天要做的事\n- [x] 整理照片\n- [ ] 寄明信片\n- [ ] 下班前去 **花店**", .init(), 0.04, 0.08),
-            demo("下班记得取快递！", .init(shape: .strip, tint: .peach, size: 25), 0.16, 0.37, .todo),
-            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, face: .system, size: 18), 0.91, 0.06),
-            demo("# 早晨清单\n- [x] 浇花\n- [x] 晨跑", .init(shape: .torn, tint: .green), 0.77, 0.66),
-            demo("# 慢一点\n去街角喝杯咖啡，\n给自己留一个下午。", .init(shape: .circle, tint: .cream, size: 18), 0.95, 0.83)
+            demo("下班记得取快递！", .init(shape: .strip, tint: .peach, size: 24, tape:false), 0.16, 0.37, .todo),
+            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, size: 21, sketch:.bicycle, ruled:true), 0.91, 0.06),
+            demo("# 早晨清单\n- [x] 浇花\n- [x] 晨跑", .init(tint: .green, size:22), 0.77, 0.66),
+            demo("Slow morning", .init(shape: .torn, tint: .cream, size: 25, sketch:.coffee), 0.95, 0.83),
+            demo("# 旅行准备\n- [x] 订车票\n- [ ] 收拾行李", .init(tint:.violet, size:21), 0.06, 0.78),
+            demo("还书", .init(shape:.strip, size:24, tape:false), 0.52, 0.81, .done)
         ])
     }
 }

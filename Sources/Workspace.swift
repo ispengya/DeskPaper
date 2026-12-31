@@ -56,7 +56,7 @@ import SwiftUI
         let bounds = screen(at: mouse)
         let size = library.defaults.shape.size
         let shift = CGFloat((library.notes.count % 7) - 3)*23
-        let start = point.map { CGPoint(x:$0.x-24,y:$0.y-size.height+24) }
+        let start = point.map { CGPoint(x:$0.x-54,y:$0.y-size.height-9) }
             ?? CGPoint(x:bounds.midX-size.width/2+shift,y:bounds.midY-size.height/2-shift)
         let n = Note(style: library.defaults, origin:clamped(start,size:size,in:bounds))
         library.notes.append(n)
@@ -117,15 +117,16 @@ import SwiftUI
     }
     func install(_ n: Note) {
         let panel = StickyWindow()
-        panel.contentView = NSHostingView(rootView: DesktopNote(store:self, id:n.id))
+        panel.contentView = StickyHost(rootView: DesktopNote(store:self, id:n.id))
         panels[n.id] = panel
-        panel.onBlur = { [weak self] in if self?.editing == n.id { self?.finish() } }
+        let id = n.id
+        panel.onBlur = { [weak self] in if self?.editing == id { self?.finish() } }
         panel.onDrag = { [weak self,weak panel] in
             guard let self, let panel else { return }
-            self.raise(n.id)
+            self.raise(id)
             let p = clamped(panel.frame.origin, size:panel.frame.size, in:self.screen(at:NSEvent.mouseLocation))
             panel.setFrameOrigin(p)
-            self.change(n.id) { $0.origin = p }
+            self.change(id) { $0.origin = p }
         }
         layout(n.id)
         if !hidden { panel.orderFrontRegardless() }
@@ -133,10 +134,10 @@ import SwiftUI
     func layout(_ id: UUID) {
         guard let n = note(id), let panel = panels[id] else { return }
         let paper = n.style.shape.size
-        let size = CGSize(width:paper.width+32, height:paper.height+44)
+        let size = CGSize(width:paper.width+60, height:paper.height+66)
         let center = CGPoint(x:n.origin.x+size.width/2, y:n.origin.y+size.height/2)
         let p = clamped(n.origin,size:size,in:screen(at:center))
-        panel.collectionBehavior = library.shareSpaces ? [.stationary,.ignoresCycle,.canJoinAllSpaces] : [.stationary,.ignoresCycle]
+        panel.collectionBehavior = library.shareSpaces ? [.stationary,.ignoresCycle,.canJoinAllSpaces,.canJoinAllApplications] : [.stationary,.ignoresCycle,.canJoinAllApplications]
         panel.setFrame(CGRect(origin:p,size:size),display:true)
     }
     func relayout() { library.notes.forEach { layout($0.id) } }
@@ -162,14 +163,24 @@ final class StickyWindow: NSWindow, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { onBlur?() }
 }
 
+private final class StickyHost: NSHostingView<DesktopNote> {
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+}
+
 private struct Handle: NSViewRepresentable {
     class Grip: NSView {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds,cursor:.openHand) }
         override func mouseDown(with event:NSEvent) {
-            guard let window = window as? StickyWindow else { return }
-            window.performDrag(with:event)
-            window.onDrag?()
+            offset = event.locationInWindow
+        }
+        private var offset = CGPoint.zero
+        override func mouseDragged(with event: NSEvent) {
+            let mouse = NSEvent.mouseLocation
+            window?.setFrameOrigin(CGPoint(x:mouse.x-offset.x, y:mouse.y-offset.y))
+        }
+        override func mouseUp(with event: NSEvent) {
+            (window as? StickyWindow)?.onDrag?()
         }
     }
     func makeNSView(context:Context) -> Grip { Grip() }
@@ -198,8 +209,8 @@ struct DesktopNote: View {
                     Color.clear.contentShape(PaperEdge(kind:n.style.shape)).onTapGesture { store.edit(id) }
                     ScrollView {
                         MarkdownBody(note:n) { index in store.change(id) { $0.toggle(index) } }
-                            .contentShape(Rectangle()).onTapGesture { store.edit(id) }
                     }.scrollBounceBehavior(.basedOnSize)
+                        .defaultScrollAnchor((round || n.style.shape == .strip) && n.lines.count == 1 ? .center:.top)
                         .contentShape(Rectangle()).onTapGesture { store.edit(id) }
                         .padding(.horizontal,round ? 44 : 20).padding(.top,round ? 53 : 37).padding(.bottom,round ? 53 : 21)
                 }
@@ -216,7 +227,8 @@ struct DesktopNote: View {
                     }.padding(.horizontal,round ? 52 : 6).padding(.top,round ? 19 : 5)
                 }
             }
-            .padding(.horizontal,16).padding(.vertical,22)
+            .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
+            .padding(.horizontal,30).padding(.vertical,33)
             .onHover { hover = $0 }
             .contextMenu { NoteActions(store:store,note:n) }
             .environment(\.colorScheme,.light)

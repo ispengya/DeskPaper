@@ -39,18 +39,22 @@ struct BoardCard: View {
         let progress = note.progress
         var card = note.style
         card.shape = note.style.shape == .torn ? .torn : .square
-        return VStack(alignment:.leading,spacing:15) {
+        return VStack(alignment:.leading,spacing:11) {
             MarkdownBody(note:note,compact:true) { row in store.change(note.id) { $0.toggle(row) } }
-            if progress.total > 0 {
+            if progress.done > 0 {
                 HStack(spacing:10) {
-                    ProgressView(value:Double(progress.done),total:Double(progress.total)).tint(Color(rgb:0x51965D))
-                    Text("\(progress.done)/\(progress.total)").font(.caption.monospacedDigit().weight(.medium))
+                    GeometryReader { proxy in
+                        Capsule().fill(.black.opacity(0.05)).overlay(Capsule().stroke(.black.opacity(0.24),lineWidth:1))
+                        Capsule().fill(LinearGradient(colors:[Color(rgb:0x53A839),Color(rgb:0x70C850)],startPoint:.top,endPoint:.bottom))
+                            .frame(width:proxy.size.width * CGFloat(progress.done) / CGFloat(progress.total))
+                    }.frame(height:11)
+                    Text("\(progress.done)/\(progress.total)").font(.system(size:15,weight:.medium).monospacedDigit())
                 }.foregroundStyle(Color(rgb:note.style.ink).opacity(0.72))
-            } else if note.lane == .done {
-                Label("已完成",systemImage:"checkmark.circle.fill").font(.caption).foregroundStyle(Color(rgb:0x387445))
+
             }
         }
-        .padding(.horizontal,17).padding(.top,29).padding(.bottom,22)
+        .padding(.horizontal,20).padding(.top,card.tape ? 24 : 22).padding(.bottom,20)
+        .frame(minHeight:100)
         .background(Paper(style:card,compact:true))
         .contentShape(Rectangle())
         .onTapGesture { store.edit(note.id) }
@@ -74,22 +78,22 @@ struct Column: View {
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:9) {
-                Circle().fill(lane.color).frame(width:10,height:10)
-                Text(lane.rawValue).font(.system(size:16,weight:.semibold))
-                Text(String(notes.count)).font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                    .padding(.horizontal,8).padding(.vertical,2).background(.primary.opacity(0.07),in:Capsule())
+                Circle().fill(lane.color.gradient).frame(width:15,height:15)
+                Text(lane.rawValue).font(.system(size:18,weight:.semibold))
+                Text(String(notes.count)).font(.system(size:15,weight:.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal,10).padding(.vertical,3).background(.primary.opacity(0.07),in:Capsule())
             }.padding(.horizontal,16).padding(.top,15).padding(.bottom,6)
             ScrollView {
-                LazyVStack(spacing:24) {
+                LazyVStack(spacing:20) {
                     ForEach(notes) { n in
                         if n.progress.total == 0 { BoardCard(store:store,note:n).draggable(n.id.uuidString) }
                         else { BoardCard(store:store,note:n) }
                     }
-                }.padding(.horizontal,13).padding(.vertical,17)
+                }.padding(.horizontal,14).padding(.vertical,21)
             }.scrollIndicators(.hidden)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(RoundedRectangle(cornerRadius:16).fill(lane.color.opacity(targeted ? 0.12 : 0.042)))
-        .overlay(RoundedRectangle(cornerRadius:16).stroke(targeted ? lane.color : .primary.opacity(0.085),lineWidth:1))
+        .background(RoundedRectangle(cornerRadius:16).fill(targeted ? lane.color.opacity(0.12) : Color.white.opacity(0.22)))
+        .overlay(RoundedRectangle(cornerRadius:16).stroke(targeted ? lane.color : .primary.opacity(0.115),lineWidth:1))
         .dropDestination(for:String.self) { strings,_ in
             guard let first = strings.first, let id = UUID(uuidString:first), store.note(id)?.progress.total == 0 else { return false }
             store.change(id) { $0.manual = lane }
@@ -106,7 +110,7 @@ struct Dashboard: View {
         VStack(spacing:20) {
             HStack(spacing:12) {
                 Text("全部便签").font(.system(size:24,weight:.bold))
-                Text("共 \(notes.count) 张").foregroundStyle(.secondary)
+                Text("共 \(notes.count) 张").font(.system(size:16)).foregroundStyle(.secondary)
                 Spacer()
                 if !store.deleted.isEmpty {
                     Button { store.undoRemoval() } label:{ Label("撤销移除",systemImage:"arrow.uturn.backward") }.buttonStyle(.borderless)
@@ -115,22 +119,15 @@ struct Dashboard: View {
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
                     TextField("搜索便签",text:$query).textFieldStyle(.plain)
                     if !query.isEmpty { Button { query = "" } label:{ Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
-                }.padding(8).frame(width:210).background(.quaternary.opacity(0.65),in:RoundedRectangle(cornerRadius:9))
+                }.font(.system(size:15)).padding(.horizontal,10).frame(width:245,height:32).background(.white.opacity(0.5),in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).stroke(.black.opacity(0.15)))
             }
-            HStack(spacing:14) {
+            HStack(spacing:12) {
                 ForEach(Lane.allCases) { lane in
                     Column(store:store,lane:lane,notes:notes.filter { $0.lane == lane })
                 }
             }.overlay {
                 if notes.isEmpty { Text(query.isEmpty ? "点击右上角的「新建便签」开始记录" : "没有匹配的便签").foregroundStyle(.secondary) }
             }
-            HStack {
-                Label("点击纸面编辑 · 勾选清单自动更新进度 · 拖动普通便签切换分栏",systemImage:"lightbulb")
-                Spacer()
-                if store.library.notes.contains(where: { $0.sample }) {
-                    Button("移除示例便签") { store.remove(Set(store.library.notes.filter(\.sample).map(\.id))) }.buttonStyle(.borderless)
-                }
-            }.foregroundStyle(.secondary).font(.callout)
-        }.padding(.horizontal,24).padding(.vertical,18)
+        }.padding(.horizontal,22).padding(.vertical,17).background(Color(rgb:0xF8F6F5))
     }
 }
