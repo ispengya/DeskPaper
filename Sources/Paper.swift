@@ -94,14 +94,14 @@ struct Paper: View {
             PaperTexture(tint:style.tint,curl:shape.curl)
                 .clipShape(shape)
             if style.ruled == true {
-                Canvas { context, size in
-                    let step = compact ? 34.0:40.0
-                    for y in stride(from:step,to:size.height-9,by:step) {
-                        var line = Path()
-                        line.move(to:.init(x:15,y:y))
-                        line.addLine(to:.init(x:size.width-15,y:y))
-                        context.stroke(line,with:.color(.black.opacity(0.12)),lineWidth:0.8)
-                    }
+                GeometryReader { proxy in
+                    Path { lines in
+                        let step = compact ? 34.0:40.0
+                        for y in stride(from:step,to:proxy.size.height-9,by:step) {
+                            lines.move(to:.init(x:15,y:y))
+                            lines.addLine(to:.init(x:proxy.size.width-15,y:y))
+                        }
+                    }.stroke(.black.opacity(0.12),lineWidth:0.8)
                 }.clipShape(shape)
             }
             if style.shape == .circle { Circle().stroke(.white.opacity(0.55),lineWidth:1) }
@@ -126,7 +126,7 @@ struct PaperFastener: View {
             case .tape:
                 let width = thumbnail ? 37 : geo.size.width * 0.39
                 TapeStrip().fill(LinearGradient(colors:[Color(rgb:0xE5DDCA),Color(rgb:0xD1C9B3)], startPoint:.top, endPoint:.bottom))
-                    .overlay(Image(nsImage:Stationery.sheets[.cream]!.flat).resizable().opacity(0.22).clipShape(TapeStrip()))
+                    .overlay(Image(nsImage:Stationery.sheet(.cream).flat).resizable().opacity(0.22).clipShape(TapeStrip()))
                     .overlay(TapeStrip().stroke(.white.opacity(0.68),lineWidth:0.65))
                     .frame(width:width,height:min(28,width * (thumbnail ? 0.34 : 0.215)))
                     .opacity(0.58).shadow(color:.black.opacity(0.13),radius:0.8,y:0.8)
@@ -178,7 +178,7 @@ private struct PaperClip: View {
         // The short inner loop sits behind the sheet. The top bend bridges the edge.
         let clip = Image(nsImage:Stationery.paperClip).resizable().interpolation(.high)
         ZStack {
-            clip.opacity(0.16).blur(radius:0.6)
+            clip.opacity(0.16)
             clip.mask {
                 Path { path in
                     path.move(to:.zero)

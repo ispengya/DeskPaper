@@ -24,13 +24,13 @@ struct Inspector: View {
         HStack(spacing:0) {
             ZStack {
                 Color(rgb:0xF4F2F0)
-                Canvas { context, size in
-                    for x in stride(from:10.0,to:size.width,by:16) {
-                        for y in stride(from:10.0,to:size.height,by:16) {
-                            context.fill(Path(ellipseIn:CGRect(x:x,y:y,width:1.6,height:1.6)),with:.color(.secondary.opacity(0.22)))
+                Path { path in
+                    for x in stride(from:10.0,to:width,by:16) {
+                        for y in stride(from:10.0,to:area.size.height,by:16) {
+                            path.addEllipse(in:CGRect(x:x,y:y,width:1.6,height:1.6))
                         }
                     }
-                }
+                }.fill(.secondary.opacity(0.22))
                 ScrollView {
                     MarkdownBody(note: sample) { row in
                         if let id = target?.id { store.change(id){ $0.toggle(row) } }
@@ -68,7 +68,7 @@ struct Inspector: View {
                     HStack(spacing:0) {
                         ForEach(Tint.allCases,id:\.self) { tint in
                             Button { style.tint.wrappedValue = tint } label: {
-                                Image(nsImage:Stationery.sheets[tint]!.flat).resizable().scaledToFill().scaleEffect(1.3)
+                                Image(nsImage:Stationery.sheet(tint).flat).resizable().scaledToFill().scaleEffect(1.3)
                                     .frame(width:47,height:47).clipShape(Circle())
                                     .overlay(Circle().stroke(.black.opacity(0.07)))
                                     .padding(3).overlay(Circle().stroke(s.tint == tint ? Color.blue : .clear,lineWidth:2))

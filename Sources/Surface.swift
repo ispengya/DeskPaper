@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
-import CoreImage
 import ImageIO
 
-// Render the stock once per tint. Preserve the highlights and deep fold shading.
+@MainActor
 enum Stationery {
     // Downsample the metal highlights before SwiftUI scales and rotates each sheet.
     private static func fastener(_ name: String) -> NSImage {
@@ -17,31 +16,55 @@ enum Stationery {
     static let pushPin = fastener("PushPin")
     static let paperClip = fastener("PaperClip")
 
+    // Keep one downsampled source, including the printed fold used for curled paper.
+    private static let stock: CGImage = {
+        let url = Bundle.main.url(forResource:"Paper",withExtension:"png")!
+        let source = CGImageSourceCreateWithURL(url as CFURL,nil)!
+        let image = CGImageSourceCreateImageAtIndex(source,0,nil)!
+        let crop = image.cropping(to:CGRect(x:53,y:image.height-45-1147,width:1147,height:1147))!
+        let context = bitmap()
+        context.interpolationQuality = .high
+        context.draw(crop,in:CGRect(x:0,y:0,width:context.width,height:context.height))
+        return context.makeImage()!
+    }()
+
+    private static func bitmap() -> CGContext {
+        CGContext(data:nil,width:576,height:576,bitsPerComponent:8,bytesPerRow:0,
+                  space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+    }
+
     struct Stock {
         let curled: NSImage
         let flat: NSImage
     }
-    static let sheets: [Tint:Stock] = {
-        let source = CIImage(contentsOf: Bundle.main.url(forResource:"Paper",withExtension:"png")!)!
-        let context = CIContext(options:[.workingColorSpace:NSNull()])
-        var result = [Tint:Stock]()
-        for tint in Tint.allCases {
-            let image: CIImage
-            if tint == .lemon { image = source }
-            else {
-                func channel(_ shift: Int) -> CIVector {
-                    let v = CGFloat((tint.hex >> shift) & 255)/255
-                    return CIVector(x:0.24*v,y:0.80*v,z:0.10*v,w:0)
+    private static var sheets: [Tint:Stock] = [:]
+    static func sheet(_ tint: Tint) -> Stock {
+        if let cached = sheets[tint] { return cached }
+        let image: CGImage
+        if tint == .lemon { image = stock }
+        else {
+            let context = bitmap()
+            context.draw(stock,in:CGRect(x:0,y:0,width:context.width,height:context.height))
+            // Apply the original colour matrix in sRGB without a GPU context per sheet.
+            let rgb = [tint.hex >> 16, (tint.hex >> 8) & 255, tint.hex & 255]
+            let bytes = context.data!.assumingMemoryBound(to:UInt8.self)
+            for y in 0..<context.height {
+                var pixel = bytes.advanced(by:y*context.bytesPerRow)
+                for _ in 0..<context.width {
+                    let light = 24*Int(pixel[0]) + 80*Int(pixel[1]) + 10*Int(pixel[2])
+                    for i in 0..<3 { pixel[i] = UInt8(min(Int(pixel[3]), (light*rgb[i]+12750)/25500)) }
+                    pixel += 4
                 }
-                image = source.applyingFilter("CIColorMatrix",parameters:["inputRVector":channel(16),"inputGVector":channel(8),"inputBVector":channel(0)])
             }
-            let bitmap = context.createCGImage(image,from: CGRect(x:53,y:45,width:1147,height:1147))!
-            let flat = bitmap.cropping(to:CGRect(x:0,y:0,width:760,height:bitmap.height))!
-            result[tint] = Stock(curled:NSImage(cgImage:bitmap,size:NSSize(width:284,height:284)),
-                                 flat:NSImage(cgImage:flat,size:NSSize(width:188,height:284)))
+            image = context.makeImage()!
         }
+        let flatWidth = (image.width * 760 + 573) / 1147
+        let flat = image.cropping(to:CGRect(x:0,y:0,width:flatWidth,height:image.height))!
+        let result = Stock(curled:NSImage(cgImage:image,size:NSSize(width:284,height:284)),
+                           flat:NSImage(cgImage:flat,size:NSSize(width:188,height:284)))
+        sheets[tint] = result
         return result
-    }()
+    }
 }
 
 struct PaperTexture: View {
@@ -49,7 +72,7 @@ struct PaperTexture: View {
     let curl: PaperCurl
 
     var body: some View {
-        let stock = Stationery.sheets[tint]!
+        let stock = Stationery.sheet(tint)
         if curl == .flat {
             Image(nsImage:stock.flat).resizable().interpolation(.high)
         } else {

@@ -13,7 +13,7 @@ extension Lane {
 }
 
 struct NoteActions: View {
-    @ObservedObject var store: Workspace
+    let store: Workspace
     let note: Note
     var body: some View {
         Button("编辑原文") { store.edit(note.id) }
@@ -32,7 +32,7 @@ struct NoteActions: View {
 }
 
 struct BoardCard: View {
-    @ObservedObject var store: Workspace
+    let store: Workspace
     let note: Note
     @ViewState private var hover = false
     var body: some View {
@@ -71,7 +71,7 @@ struct BoardCard: View {
 }
 
 struct Column: View {
-    @ObservedObject var store: Workspace
+    let store: Workspace
     let lane: Lane
     let notes: [Note]
     @ViewState private var targeted = false
@@ -104,7 +104,7 @@ struct Column: View {
 
 struct Dashboard: View {
     @ObservedObject var store: Workspace
-    @ViewState private var query = ""
+    private var query: String { store.search }
     var body: some View {
         let notes = store.library.notes.filter { query.isEmpty || $0.text.localizedCaseInsensitiveContains(query) }
         VStack(spacing:20) {
@@ -117,8 +117,8 @@ struct Dashboard: View {
                 }
                 HStack {
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索便签",text:$query).textFieldStyle(.plain)
-                    if !query.isEmpty { Button { query = "" } label:{ Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
+                    TextField("搜索便签",text:$store.search).textFieldStyle(.plain)
+                    if !query.isEmpty { Button { store.search = "" } label:{ Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
                 }.font(.system(size:15)).padding(.horizontal,10).frame(width:245,height:32).background(.white.opacity(0.5),in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).stroke(.black.opacity(0.15)))
             }
             HStack(spacing:12) {

@@ -6,7 +6,24 @@ enum Sketch: String, Codable, CaseIterable {
 
 struct InkSketch: View {
     let kind: Sketch
+    // Each decoration is identical on all papers. Draw it once at preview resolution.
+    private static var images: [Sketch:CGImage] = [:]
+    private var image: CGImage {
+        if let cached = Self.images[kind] { return cached }
+        let renderer = ImageRenderer(content:drawing.frame(width:160,height:120))
+        renderer.scale = 2
+        let cg = CGContext(data:nil,width:320,height:240,bitsPerComponent:8,bytesPerRow:0,
+                           space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        cg.scaleBy(x:2,y:2)
+        renderer.render(rasterizationScale:2) { _, draw in draw(cg) }
+        let result = cg.makeImage()!
+        Self.images[kind] = result
+        return result
+    }
     var body: some View {
+        Image(decorative:image,scale:2).resizable().interpolation(.high)
+    }
+    private var drawing: some View {
         Canvas { context, size in
             context.scaleBy(x:size.width/160,y:size.height/120)
             let ink = Color(rgb:0x302B27)

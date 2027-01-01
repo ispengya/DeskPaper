@@ -47,7 +47,8 @@ import SwiftUI
         NSApp.applicationIconImage = NSImage(contentsOfFile:"design/icon/DeskPaper-D-Joined.icns")
         main.titlebarAppearsTransparent = true
         main.titleVisibility = .hidden
-        main.contentView = NSHostingView(rootView:MainView(store:store).ignoresSafeArea())
+        main.isReleasedWhenClosed = false
+        main.contentView = nil
         main.setContentSize(CGSize(width:1130,height:671))
         store.main = main
         func wait() { RunLoop.main.run(until: Date().addingTimeInterval(0.25)) }
@@ -89,9 +90,39 @@ import SwiftUI
         // Directly dispatched events bypass WindowServer's transparent-pixel hit test.
         // Briefly uncover the test panel to check the empty box and blank paper too.
         let box = CGPoint(x:61,y:156)
+        let surface = panel.contentView!
+        func paperScroller(in view:NSView) -> PaperScroller? {
+            if let scroller = view as? PaperScroller { return scroller }
+            for child in view.subviews {
+                if let scroller = paperScroller(in:child) { return scroller }
+            }
+            return nil
+        }
+        func hover(_ type: NSEvent.EventType) {
+            let event = NSEvent.enterExitEvent(with:type, location:box, modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:panel.windowNumber,
+                context:nil,eventNumber:1,trackingNumber:0,userData:nil)!
+            if type == .mouseEntered { surface.mouseEntered(with:event) }
+            else { surface.mouseExited(with:event) }
+            precondition(panel.isVisible && (surface.layer?.contents != nil || !surface.subviews.isEmpty))
+            wait()
+        }
+        hover(.mouseExited)
+        let paper = surface.layer?.contents as AnyObject?
+        precondition(paper != nil)
+        hover(.mouseEntered)
+        precondition(surface.layer?.contents as AnyObject? === paper)
+        precondition(paperScroller(in:surface)?.superview?.layer?.opacity == 0)
         precondition(panel.noteCursor(at:box) == .pointingHand)
         precondition(panel.noteCursor(at:CGPoint(x:139,y:156)) == .iBeam)
         precondition(panel.noteCursor(at:CGPoint(x:170,y:304)) == .openHand)
+        hover(.mouseExited)
+        precondition(surface.layer?.contents as AnyObject? === paper && surface.subviews.isEmpty)
+        store.change(original.notes[1].id) { $0.text += "!" }
+        wait()
+        precondition(surface.layer?.contents as AnyObject? === paper)
+        store.library = original
+        print("PASS hover, static paper and independent updates")
         panel.level = .floating
         panel.orderFrontRegardless()
         wait()
@@ -101,15 +132,22 @@ import SwiftUI
         }
         panel.level = StickyWindow.restingLevel
         for (point,checked) in [(box,true),(CGPoint(x:48,y:156),false)] {
+            let previous = surface.layer?.contents as AnyObject?
             click(id, at:point)
+            precondition(surface.layer?.contents != nil && surface.layer?.contents as AnyObject? !== previous)
             precondition(store.note(id)!.lines[2].checked == checked)
             precondition(store.editing == nil && !panel.isKeyWindow && panel.level == StickyWindow.restingLevel)
             precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         }
         print("PASS paper hit testing, checkbox center and edge without taking focus")
         clickNote(id)
-        key(panel,"z",6)
-        precondition(store.note(id)!.text.contains("z"))
+        let editor = panel.firstResponder as! NSTextView
+        for (text,code) in [("z",UInt16(6)),("x",UInt16(7)),("c",UInt16(8))] {
+            key(panel,text,code)
+            precondition(panel.firstResponder === editor && panel.isVisible)
+            precondition(editor.string == store.note(id)!.text)
+        }
+        precondition(editor.string.contains("zxc"))
         store.change(id) { $0.text = original.notes[0].text }
         let second = original.notes[1].id
         clickNote(second)
@@ -117,36 +155,49 @@ import SwiftUI
         let next = store.panels[second]!
         key(next,"\u{1b}",53)
         precondition(store.editing == nil)
-        precondition(!next.isKeyWindow)
+        precondition(!next.isKeyWindow && next.isVisible && panel.isVisible)
+        precondition(next.contentView!.layer?.contents != nil || !next.contentView!.subviews.isEmpty)
         precondition(next.level == StickyWindow.restingLevel)
         precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         store.library = original
         print("PASS single click focuses the editor without switching apps")
-        func paperScroller(in view:NSView) -> PaperScroller? {
-            if let scroller = view as? PaperScroller { return scroller }
-            for child in view.subviews {
-                if let scroller = paperScroller(in:child) { return scroller }
-            }
-            return nil
-        }
         store.change(id) { $0.text = String(repeating:"- [ ] 长清单\n", count:20) }
         wait()
         func checkScrolling() {
             let scroller = paperScroller(in:panel.contentView!)!
             let scroll = scroller.superview as! NSScrollView
+            precondition(scroll.layer?.opacity == 1)
             precondition(scroller.knobProportion < 1 && scroller.isEnabled)
             scroll.contentView.scroll(to:CGPoint(x:0,y:80))
             scroll.reflectScrolledClipView(scroll.contentView)
             wait()
             precondition(scroller.doubleValue > 0 && scroll.contentView.bounds.minY > 0)
         }
+        // A long paper at the very top must keep its viewport on pointer exit too.
+        hover(.mouseEntered)
+        let top = paperScroller(in:surface)!.superview as! NSScrollView
+        top.contentView.scroll(to:.zero)
+        top.reflectScrolledClipView(top.contentView)
+        wait()
+        let initialOffset = top.contentView.bounds.minY
+        precondition(abs(initialOffset) < 1)
+        hover(.mouseExited)
+        precondition(paperScroller(in:surface)?.superview === top && top.contentView.bounds.minY == initialOffset)
         checkScrolling()
+        hover(.mouseEntered)
+        hover(.mouseExited)
+        precondition(paperScroller(in:surface)!.doubleValue > 0)
         clickNote(id)
         checkScrolling()
         store.finish()
+        store.change(id) { $0.text = String(repeating:"自动换行的段落", count:30) }
+        wait()
+        checkScrolling()
         store.library = original
         print("PASS native scrolling in long notes and editors")
+        precondition(main.contentView == nil)
         store.show()
+        precondition(main.contentView != nil)
         try render(main,"board")
         store.show(1)
         try render(main,"styles")

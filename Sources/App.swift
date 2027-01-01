@@ -1,6 +1,6 @@
 import SwiftUI
 
-@main @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@main @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     var workspace: Workspace!
     var main: NSWindow!
     var status: NSStatusItem!
@@ -34,7 +34,8 @@ import SwiftUI
         main.titlebarAppearsTransparent = true
         main.isReleasedWhenClosed = false
         main.isMovableByWindowBackground = true
-        main.contentView = NSHostingView(rootView: MainView(store:workspace).ignoresSafeArea())
+        main.delegate = self
+        main.contentView = nil
         main.setContentSize(rect.size)
         main.center()
         main.setFrameAutosaveName("DeskPaperWorkspace")
@@ -83,8 +84,13 @@ import SwiftUI
     @objc func preferences() { workspace.show(2) }
     @objc func visibility() { workspace.toggleVisibility() }
     @objc func restore() { workspace.undoRemoval() }
+    func windowWillClose(_ notification: Notification) {
+        main.contentView = nil
+        // Return unused layout allocations once AppKit finishes closing the board.
+        DispatchQueue.main.async { malloc_zone_pressure_relief(nil,0) }
+    }
     @objc func closeWindow() {
-        if workspace.editing != nil { workspace.finish() } else { main.orderOut(nil) }
+        if workspace.editing != nil { workspace.finish() } else { main.close() }
     }
     func menuNeedsUpdate(_ menu:NSMenu) {
         for item in menu.items {
