@@ -210,13 +210,31 @@ import SwiftUI
         store.library.defaults = original.defaults
         store.change(id) { $0.toggle(2); $0.toggle(3) }
         precondition(store.note(id)?.lane == .done && store.note(id)?.origin == original.notes[0].origin)
-        let moving = store.panels[id]!
-        let destination = CGPoint(x:220,y:325)
-        moving.setFrameOrigin(destination)
-        moving.onDrag?()
-        precondition(store.note(id)?.origin == moving.frame.origin)
+        // The pointer can cross the top edge before the panel catches up.
+        // Exercise AppKit's mouse-down target through release and a second drag.
+        let grip = CGPoint(x:172,y:314)
+        func dragEvent(_ type: NSEvent.EventType, at point: CGPoint) {
+            let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,
+                context:nil,eventNumber:1,clickCount:1,pressure:1)!
+            NSApp.sendEvent(event)
+        }
+        for fastener in [Fastener.tape, .pin, .clip] {
+            store.change(id) { $0.style.fastener = fastener }
+            hover(.mouseEntered)
+            let controls = surface.subviews.first!
+            let paper = surface.layer?.contents as AnyObject?
+            dragEvent(.leftMouseDown,at:grip)
+            hover(.mouseExited)
+            precondition(controls.superview === surface)
+            dragEvent(.leftMouseDragged,at:CGPoint(x:grip.x,y:panel.frame.height+30))
+            dragEvent(.leftMouseUp,at:grip)
+            precondition(controls.superview == nil && surface.layer?.contents as AnyObject? === paper)
+            precondition(store.editing == nil && store.note(id)?.origin == panel.frame.origin)
+        }
+        store.change(id) { $0.style.fastener = original.notes[0].style.fastener }
         precondition(store.library.notes.last?.id == id && store.library.notes.first?.origin == original.notes[1].origin)
-        print("PASS drag completion, independent positions and stacking")
+        print("PASS fastener drags across panel edges, independent positions and stacking")
         store.remove([id])
         precondition(store.note(id) == nil && store.panels.count == 6)
         store.undoRemoval()

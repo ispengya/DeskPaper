@@ -253,6 +253,11 @@ private final class NoteSurface: NSView {
     private let hover = NoteHover()
     private var host: StickyHost?
     private var editing = false
+    // A fast drag can carry the pointer outside the panel before the next move.
+    // Keep AppKit's mouse-down target attached until it receives mouseUp.
+    var dragging = false {
+        didSet { if !dragging { restIfPossible() } }
+    }
     private var scrollable = false
     private var live: Bool { editing || scrollable }
     private var renderedSize: CGSize?
@@ -365,7 +370,7 @@ private final class NoteSurface: NSView {
         view.displayIfNeeded()
     }
     private func restIfPossible() {
-        guard !live, !hover.inside, let host else { return }
+        guard !live, !hover.inside, !dragging, let host else { return }
         host.removeFromSuperview()
         self.host = nil
     }
@@ -491,6 +496,7 @@ private struct Handle: NSViewRepresentable {
         override func resetCursorRects() { addCursorRect(bounds,cursor:.openHand) }
         override func mouseDown(with event:NSEvent) {
             offset = event.locationInWindow
+            (window as? StickyWindow)?.surface?.dragging = true
         }
         private var offset = CGPoint.zero
         override func mouseDragged(with event: NSEvent) {
@@ -498,7 +504,9 @@ private struct Handle: NSViewRepresentable {
             window?.setFrameOrigin(CGPoint(x:mouse.x-offset.x, y:mouse.y-offset.y))
         }
         override func mouseUp(with event: NSEvent) {
-            (window as? StickyWindow)?.onDrag?()
+            guard let panel = window as? StickyWindow else { return }
+            panel.onDrag?()
+            panel.surface?.dragging = false
         }
     }
     func makeNSView(context:Context) -> Grip { Grip() }
