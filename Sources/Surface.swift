@@ -4,10 +4,14 @@ import CoreImage
 
 // Render the stock once per tint. Preserve the highlights and deep fold shading.
 enum Stationery {
-    static let sheets: [Tint:NSImage] = {
+    struct Stock {
+        let curled: NSImage
+        let flat: NSImage
+    }
+    static let sheets: [Tint:Stock] = {
         let source = CIImage(contentsOf: Bundle.main.url(forResource:"Paper",withExtension:"png")!)!
         let context = CIContext(options:[.workingColorSpace:NSNull()])
-        var result = [Tint:NSImage]()
+        var result = [Tint:Stock]()
         for tint in Tint.allCases {
             let image: CIImage
             if tint == .lemon { image = source }
@@ -19,21 +23,53 @@ enum Stationery {
                 image = source.applyingFilter("CIColorMatrix",parameters:["inputRVector":channel(16),"inputGVector":channel(8),"inputBVector":channel(0)])
             }
             let bitmap = context.createCGImage(image,from: CGRect(x:53,y:45,width:1147,height:1147))!
-            result[tint] = NSImage(cgImage:bitmap,size:NSSize(width:574,height:574))
+            let flat = bitmap.cropping(to:CGRect(x:0,y:0,width:760,height:bitmap.height))!
+            result[tint] = Stock(curled:NSImage(cgImage:bitmap,size:NSSize(width:284,height:284)),
+                                 flat:NSImage(cgImage:flat,size:NSSize(width:188,height:284)))
         }
         return result
     }()
 }
 
+struct PaperTexture: View {
+    let tint: Tint
+    let curl: PaperCurl
+
+    var body: some View {
+        let stock = Stationery.sheets[tint]!
+        if curl == .flat {
+            Image(nsImage:stock.flat).resizable().interpolation(.high)
+        } else {
+            // Keep the original highlight and underside together in the bottom corner.
+            GeometryReader { geo in
+                let fold = curl.extent(in:geo.size)
+                let sx = fold.width / (stock.curled.size.width * 0.26)
+                let sy = fold.height / (stock.curled.size.height * 0.26)
+                if sx > 0 && sy > 0 {
+                    Image(nsImage:stock.curled)
+                        .resizable(capInsets:EdgeInsets(top:0,leading:0,bottom:96,trailing:96))
+                        .interpolation(.high)
+                        .frame(width:geo.size.width/sx,height:geo.size.height/sy)
+                        .scaleEffect(x:sx,y:sy,anchor:.topLeading)
+                }
+            }.scaleEffect(x:mirrored ? -1 : 1, y:1)
+        }
+    }
+    private var mirrored: Bool {
+        if case .left = curl { return true }
+        return false
+    }
+}
+
 // The shadows are drawn independently of the sheet so the lower edge can lift.
 struct CastShadow: View {
-    var kind: SheetShape
+    var shape: PaperEdge
     var compact: Bool
     var body: some View {
         Canvas { context, size in
             let bounds = CGRect(origin:.zero,size:size).insetBy(dx:24,dy:24)
             let w = bounds.width, h = bounds.height
-            let edge = PaperEdge(kind:kind).path(in:CGRect(x:0,y:0,width:w,height:h)).cgPath
+            let edge = shape.path(in:CGRect(x:0,y:0,width:w,height:h)).cgPath
             context.withCGContext { cg in
                 cg.translateBy(x:24,y:24)
                 func layer(_ x:CGFloat,_ y:CGFloat,_ blur:CGFloat,_ strength:CGFloat,_ shrink:CGFloat,_ scale:CGFloat) {

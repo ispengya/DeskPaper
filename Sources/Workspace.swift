@@ -67,19 +67,22 @@ import SwiftUI
         guard let panel = panels[id] else { return }
         if hidden { toggleVisibility() }
         if editing != id { finish() }
-        main?.orderOut(nil)
+        if NSApp.isActive { main?.orderOut(nil) }
         raise(id)
         panel.level = .normal
-        NSApp.activate(ignoringOtherApps:true)
-        panel.makeKeyAndOrderFront(nil)
         editing = id
+        panel.makeKeyAndOrderFront(nil)
     }
     func finish() {
         guard let id = editing else { return }
         editing = nil
-        panels[id]?.makeFirstResponder(nil)
-        panels[id]?.level = StickyWindow.restingLevel
-        panels[id]?.orderFront(nil)
+        if let panel = panels[id] {
+            panel.makeFirstResponder(nil)
+            // Esc and Done must also return keyboard focus to the active app.
+            if panel.isKeyWindow { panel.orderOut(nil) }
+            panel.level = StickyWindow.restingLevel
+            panel.orderFrontRegardless()
+        }
         flush()
     }
     func raise(_ id: UUID) {
@@ -97,7 +100,10 @@ import SwiftUI
         if let editing, ids.contains(editing) { finish() }
         if let styling, ids.contains(styling) { self.styling = nil }
         deleted.append(removed)
-        for id in ids { panels.removeValue(forKey:id)?.close() }
+        for id in ids {
+            NoteCursor.leave(id)
+            panels.removeValue(forKey:id)?.close()
+        }
         library.notes.removeAll { ids.contains($0.id) }
     }
     func undoRemoval() {
@@ -109,7 +115,10 @@ import SwiftUI
         finish()
         hidden.toggle()
         for n in library.notes {
-            if hidden { panels[n.id]?.orderOut(nil) } else { panels[n.id]?.orderFrontRegardless() }
+            if hidden {
+                NoteCursor.leave(n.id)
+                panels[n.id]?.orderOut(nil)
+            } else { panels[n.id]?.orderFrontRegardless() }
         }
     }
     func screen(at point: CGPoint) -> CGRect {
@@ -117,7 +126,8 @@ import SwiftUI
     }
     func install(_ n: Note) {
         let panel = StickyWindow()
-        panel.contentView = StickyHost(rootView: DesktopNote(store:self, id:n.id))
+        let hover = NoteHover()
+        panel.contentView = StickyHost(rootView: DesktopNote(store:self, id:n.id, hover:hover))
         panels[n.id] = panel
         let id = n.id
         panel.onBlur = { [weak self] in if self?.editing == id { self?.finish() } }
@@ -143,14 +153,18 @@ import SwiftUI
     func relayout() { library.notes.forEach { layout($0.id) } }
 }
 
-final class StickyWindow: NSWindow, NSWindowDelegate {
+final class StickyWindow: NSPanel, NSWindowDelegate {
     static let restingLevel = NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.desktopIconWindow))+1)
+    fileprivate let cursorAreas = NSHashTable<CursorArea.Region>.weakObjects()
     var onBlur: (() -> Void)?
     var onDrag: (() -> Void)?
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { level == .normal }
     override var canBecomeMain: Bool { false }
     init() {
-        super.init(contentRect: NSRect(x:0,y:0,width:300,height:320), styleMask:.borderless, backing:.buffered, defer:false)
+        // Take keyboard focus for editing without switching Stage Manager sets.
+        super.init(contentRect: NSRect(x:0,y:0,width:300,height:320), styleMask:[.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
         delegate = self
         isReleasedWhenClosed = false
         isOpaque = false
@@ -163,8 +177,93 @@ final class StickyWindow: NSWindow, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { onBlur?() }
 }
 
+final class NoteHover: ObservableObject {
+    @Published var inside = false
+}
+
+// Track the panel even when SwiftUI suppresses hover events in an inactive app.
 private final class StickyHost: NSHostingView<DesktopNote> {
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard tracking == nil else { return }
+        let area = NSTrackingArea(rect:.zero, options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited,.mouseMoved], owner:self)
+        tracking = area
+        addTrackingArea(area)
+    }
+    override func mouseEntered(with event:NSEvent) { updatePointer(event) }
+    override func mouseMoved(with event:NSEvent) { updatePointer(event) }
+    override func mouseExited(with event:NSEvent) {
+        rootView.hover.inside = false
+        NoteCursor.leave(rootView.id)
+    }
+    private func updatePointer(_ event:NSEvent) {
+        let note = rootView
+        if !note.hover.inside { note.hover.inside = true }
+        NoteCursor.enter(note.id)
+        (window as? StickyWindow)?.noteCursor(at:event.locationInWindow).set()
+    }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+}
+
+extension StickyWindow {
+    func noteCursor(at point: CGPoint) -> NSCursor {
+        var cursor = NSCursor.iBeam
+        for area in cursorAreas.allObjects where area.window === self && !area.isHiddenOrHasHiddenAncestor {
+            let local = area.convert(point, from:nil)
+            guard area.bounds.contains(local), area.visibleRect.contains(local) else { continue }
+            // Toolbar buttons overlap the drag handle.
+            if area.cursor == .pointingHand { return .pointingHand }
+            cursor = area.cursor
+        }
+        return cursor
+    }
+}
+
+// AppKit alone only updates the app-local cursor on inactive panels. This optional
+// WindowServer property lets our connection set the system cursor without focus.
+@MainActor private enum NoteCursor {
+    private typealias ConnectionID = @convention(c) () -> Int32
+    private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFBoolean) -> Int32
+    private static let allowBackground: ((Bool) -> Void)? = {
+        guard let handle = dlopen(nil, RTLD_LAZY) else { return nil }
+        defer { dlclose(handle) }
+        guard let connection = dlsym(handle, "CGSMainConnectionID"),
+              let property = dlsym(handle, "CGSSetConnectionProperty") else { return nil }
+        let id = unsafeBitCast(connection, to: ConnectionID.self)()
+        let set = unsafeBitCast(property, to: SetProperty.self)
+        return { enabled in
+            _ = set(id, id, "SetsCursorInBackground" as CFString, enabled ? kCFBooleanTrue : kCFBooleanFalse)
+        }
+    }()
+    private static var owner: UUID?
+
+    static func enter(_ id: UUID) {
+        if owner == nil { allowBackground?(true) }
+        owner = id
+    }
+
+    static func leave(_ id: UUID) {
+        guard owner == id else { return }
+        owner = nil
+        NSCursor.arrow.set()
+        allowBackground?(false)
+    }
+}
+
+// Use the rendered control bounds, including paper rotation and scrolling.
+struct CursorArea: NSViewRepresentable {
+    let cursor: NSCursor
+    final class Region: NSView {
+        var cursor = NSCursor.pointingHand
+        override func hitTest(_ point:NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (window as? StickyWindow)?.cursorAreas.add(self)
+        }
+    }
+    func makeNSView(context:Context) -> Region { Region() }
+    func updateNSView(_ view:Region,context:Context) { view.cursor = cursor }
 }
 
 private struct Handle: NSViewRepresentable {
@@ -190,34 +289,39 @@ private struct Handle: NSViewRepresentable {
 struct DesktopNote: View {
     @ObservedObject var store: Workspace
     let id: UUID
-    @ViewState private var hover = false
+    @ObservedObject var hover: NoteHover
     @FocusState private var focused: Bool
+
     var body: some View {
         if let n = store.note(id) {
             let round = n.style.shape == .circle
             let editing = store.editing == id
             ZStack {
-                Paper(style:n.style)
+                // WindowServer hit-tests the backing surface of transparent panels.
+                // A SwiftUI contentShape alone leaves holes between the ink strokes.
+                PaperEdge(kind:n.style.shape,curl:n.curl).fill(Color.white.opacity(0.01))
+                    .onTapGesture { if !editing { store.edit(id) } }
+                Paper(style:n.style,curl:n.curl)
                 if editing {
                     TextEditor(text:Binding(get:{store.note(id)?.text ?? ""},set:{ text in store.change(id){ $0.text = text } }))
                         .scrollContentBackground(.hidden).font(.system(size:min(n.style.size,20)))
                         .foregroundStyle(Color(rgb:n.style.ink)).focused($focused)
-                        .onAppear { DispatchQueue.main.async { focused = true } }
+                        .onAppear { DispatchQueue.main.async { if store.editing == id { focused = true } } }
                         .onExitCommand { store.finish() }
                         .padding(.horizontal,round ? 44 : 14).padding(.top,round ? 48 : 34).padding(.bottom,round ? 48 : 18)
                 } else {
-                    Color.clear.contentShape(PaperEdge(kind:n.style.shape)).onTapGesture { store.edit(id) }
                     ScrollView {
-                        MarkdownBody(note:n) { index in store.change(id) { $0.toggle(index) } }
+                        MarkdownBody(note:n, desktop:true) { index in store.change(id) { $0.toggle(index) } }
+                            .padding(.horizontal,6)
                     }.scrollBounceBehavior(.basedOnSize)
                         .defaultScrollAnchor((round || n.style.shape == .strip) && n.lines.count == 1 ? .center:.top)
                         .contentShape(Rectangle()).onTapGesture { store.edit(id) }
-                        .padding(.horizontal,round ? 44 : 20).padding(.top,round ? 53 : 37).padding(.bottom,round ? 53 : 21)
+                        .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37).padding(.bottom,round ? 53 : 21)
                 }
             }
             .overlay(alignment:.top) {
-                Handle().frame(height:34).padding(.top,-10).padding(.horizontal,round ? 53 : 0)
-                if hover || editing {
+                Handle().frame(height:34).background(CursorArea(cursor:.openHand)).padding(.top,-10).padding(.horizontal,round ? 53 : 0)
+                if hover.inside || editing {
                     HStack(spacing:5) {
                         if editing { control("checkmark", "完成编辑") { store.finish() } }
                         else { control("plus", "新建便利贴") { store.create() } }
@@ -229,7 +333,6 @@ struct DesktopNote: View {
             }
             .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
             .padding(.horizontal,30).padding(.vertical,33)
-            .onHover { hover = $0 }
             .contextMenu { NoteActions(store:store,note:n) }
             .environment(\.colorScheme,.light)
         }
@@ -238,6 +341,6 @@ struct DesktopNote: View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:12,weight:.medium)).frame(width:23,height:23)
                 .background(.white.opacity(0.68),in:Circle())
-        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        }.buttonStyle(.plain).background(CursorArea(cursor:.pointingHand)).help(title).accessibilityLabel(title)
     }
 }

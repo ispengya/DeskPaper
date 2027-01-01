@@ -18,6 +18,12 @@ import SwiftUI
         note.manual = .memo
         precondition(note.lane == .memo)
         print("PASS Markdown, Unicode, CRLF, lanes")
+        func curl(_ prefix: String) -> PaperCurl {
+            Note(id:UUID(uuidString:prefix + "0000-0000-4000-8000-000000000000")!).curl
+        }
+        precondition(curl("0200") == .flat && curl("0000") == .left(0.40) && curl("0400") == .right(0.40))
+        precondition(curl("04FF").extent(in:SheetShape.square.size).width > curl("0400").extent(in:SheetShape.square.size).width)
+        print("PASS flat sheets, mirrored and variable curls")
         _ = NSApplication.shared
         let store = try Workspace(file:file)
         let original = store.library
@@ -40,6 +46,69 @@ import SwiftUI
             view.cacheDisplay(in:view.bounds,to:rep)
             try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/"+name+".png"))
         }
+        let panel = store.panels[id]!
+        wait()
+        precondition(panel.styleMask.contains(.nonactivatingPanel) && !panel.hidesOnDeactivate)
+        precondition(panel.collectionBehavior.contains(.canJoinAllApplications))
+        let frontApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        func click(_ id: UUID, at point: CGPoint) {
+            let panel = store.panels[id]!
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let click = NSEvent.mouseEvent(with:type, location:point,
+                    modifierFlags:[], timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:panel.windowNumber,
+                    context:nil, eventNumber:1, clickCount:1, pressure:1)!
+                NSApp.sendEvent(click)
+            }
+            wait()
+        }
+        func clickNote(_ id: UUID) {
+            let panel = store.panels[id]!
+            click(id, at:CGPoint(x:panel.frame.width/2,y:panel.frame.height/2))
+            precondition(store.editing == id && panel.isKeyWindow && panel.firstResponder is NSTextView)
+            precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
+        }
+        func key(_ panel: StickyWindow, _ text: String, _ code: UInt16) {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:panel.windowNumber,context:nil,characters:text,charactersIgnoringModifiers:text,isARepeat:false,keyCode:code)!
+            NSApp.sendEvent(event)
+            wait()
+        }
+        // Directly dispatched events bypass WindowServer's transparent-pixel hit test.
+        // Briefly uncover the test panel to check the empty box and blank paper too.
+        let box = CGPoint(x:61,y:156)
+        precondition(panel.noteCursor(at:box) == .pointingHand)
+        precondition(panel.noteCursor(at:CGPoint(x:139,y:156)) == .iBeam)
+        precondition(panel.noteCursor(at:CGPoint(x:170,y:304)) == .openHand)
+        panel.level = .floating
+        panel.orderFrontRegardless()
+        wait()
+        for point in [box, CGPoint(x:128,y:66)] {
+            let screenPoint = panel.convertPoint(toScreen:point)
+            precondition(NSWindow.windowNumber(at:screenPoint,belowWindowWithWindowNumber:0) == panel.windowNumber)
+        }
+        panel.level = StickyWindow.restingLevel
+        for (point,checked) in [(box,true),(CGPoint(x:48,y:156),false)] {
+            click(id, at:point)
+            precondition(store.note(id)!.lines[2].checked == checked)
+            precondition(store.editing == nil && !panel.isKeyWindow && panel.level == StickyWindow.restingLevel)
+            precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
+        }
+        print("PASS paper hit testing, checkbox center and edge without taking focus")
+        clickNote(id)
+        key(panel,"z",6)
+        precondition(store.note(id)!.text.contains("z"))
+        store.change(id) { $0.text = original.notes[0].text }
+        let second = original.notes[1].id
+        clickNote(second)
+        precondition(panel.level == StickyWindow.restingLevel)
+        let next = store.panels[second]!
+        key(next,"\u{1b}",53)
+        precondition(store.editing == nil)
+        precondition(!next.isKeyWindow)
+        precondition(next.level == StickyWindow.restingLevel)
+        precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
+        store.library = original
+        print("PASS single click focuses the editor without switching apps")
         store.show()
         try render(main,"board")
         store.show(1)
@@ -79,6 +148,7 @@ import SwiftUI
         precondition(restored == store.library)
         let restarted = try Workspace(file:file)
         precondition(restarted.library == store.library)
+        precondition(restarted.note(id)?.curl == original.notes[0].curl)
         print("PASS create, toggle, remove, restore, windows, disk roundtrip")
         try Data("invalid".utf8).write(to:file.url)
         do { _ = try Workspace(file:file); fatalError("Bad file overwritten") } catch is DecodingError {}

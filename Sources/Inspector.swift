@@ -40,7 +40,7 @@ struct Inspector: View {
                 .defaultScrollAnchor((s.shape == .strip || s.shape == .circle) && sample.lines.count == 1 ? .center:.top)
                 .padding(.horizontal,inset).padding(.top,max(inset+8,37)).padding(.bottom,inset)
                 .frame(width:s.shape.size.width,height:s.shape.size.height)
-                .background(Paper(style:s)).environment(\.colorScheme,.light)
+                .background(Paper(style:s,curl:target?.curl ?? .right(1))).environment(\.colorScheme,.light)
                 .scaleEffect(scale).rotationEffect(.degrees(s.tilt)).offset(y:9)
             }.overlay(alignment:.topLeading) {
                 Text(target == nil ? "实时预览" : "实时预览 · 当前便签").font(.system(size:16,weight:.medium)).foregroundStyle(.secondary).padding(24)
@@ -68,7 +68,7 @@ struct Inspector: View {
                     HStack(spacing:0) {
                         ForEach(Tint.allCases,id:\.self) { tint in
                             Button { style.tint.wrappedValue = tint } label: {
-                                Image(nsImage:Stationery.sheets[tint]!).resizable().scaledToFill().scaleEffect(1.3)
+                                Image(nsImage:Stationery.sheets[tint]!.flat).resizable().scaledToFill().scaleEffect(1.3)
                                     .frame(width:47,height:47).clipShape(Circle())
                                     .overlay(Circle().stroke(.black.opacity(0.07)))
                                     .padding(3).overlay(Circle().stroke(s.tint == tint ? Color.blue : .clear,lineWidth:2))
