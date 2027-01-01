@@ -24,6 +24,19 @@ import SwiftUI
         precondition(curl("0200") == .flat && curl("0000") == .left(0.40) && curl("0400") == .right(0.40))
         precondition(curl("04FF").extent(in:SheetShape.square.size).width > curl("0400").extent(in:SheetShape.square.size).width)
         print("PASS flat sheets, mirrored and variable curls")
+        for tape in [true, false] {
+            let legacy = """
+            {"shape":"圆形","tint":"浅绿","face":"手写体","size":15,"ink":123,"tape":\(tape),"shadow":false}
+            """
+            let style = try JSONDecoder().decode(PaperStyle.self,from:Data(legacy.utf8))
+            precondition(style == PaperStyle(shape:.circle,tint:.green,size:15,ink:123,fastener:tape ? .tape : .none,shadow:false))
+        }
+        for fastener in Fastener.allCases {
+            let style = PaperStyle(fastener:fastener)
+            let decoded = try JSONDecoder().decode(PaperStyle.self,from:JSONEncoder().encode(style))
+            precondition(decoded == style)
+        }
+        print("PASS legacy tape settings and fastener roundtrip")
         _ = NSApplication.shared
         let store = try Workspace(file:file)
         let original = store.library
@@ -109,6 +122,30 @@ import SwiftUI
         precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         store.library = original
         print("PASS single click focuses the editor without switching apps")
+        func paperScroller(in view:NSView) -> PaperScroller? {
+            if let scroller = view as? PaperScroller { return scroller }
+            for child in view.subviews {
+                if let scroller = paperScroller(in:child) { return scroller }
+            }
+            return nil
+        }
+        store.change(id) { $0.text = String(repeating:"- [ ] 长清单\n", count:20) }
+        wait()
+        func checkScrolling() {
+            let scroller = paperScroller(in:panel.contentView!)!
+            let scroll = scroller.superview as! NSScrollView
+            precondition(scroller.knobProportion < 1 && scroller.isEnabled)
+            scroll.contentView.scroll(to:CGPoint(x:0,y:80))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            wait()
+            precondition(scroller.doubleValue > 0 && scroll.contentView.bounds.minY > 0)
+        }
+        checkScrolling()
+        clickNote(id)
+        checkScrolling()
+        store.finish()
+        store.library = original
+        print("PASS native scrolling in long notes and editors")
         store.show()
         try render(main,"board")
         store.show(1)
@@ -135,13 +172,15 @@ import SwiftUI
         precondition(store.note(id)?.lane == .done && store.panels.count == 7)
         store.toggleVisibility()
         precondition(store.panels.values.allSatisfy { !$0.isVisible })
+        store.library.defaults.fastener = .pin
         store.create(at:CGPoint(x:270,y:560))
         wait()
         let fresh = store.editing!
         let window = store.panels[fresh]!
         precondition(window.firstResponder is NSTextView)
         precondition(window.level == .normal && !store.hidden && store.library.notes.count == 8)
-        store.change(fresh) { $0.text = "# 便签\n- [ ] 验证"; $0.style.tint = .peach }
+        precondition(store.note(fresh)?.style.fastener == .pin)
+        store.change(fresh) { $0.text = "# 便签\n- [ ] 验证"; $0.style.tint = .peach; $0.style.fastener = .clip }
         store.finish()
         precondition(window.level == StickyWindow.restingLevel)
         let restored = try file.read()

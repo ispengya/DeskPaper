@@ -181,9 +181,51 @@ final class NoteHover: ObservableObject {
     @Published var inside = false
 }
 
+// Only change the ink. AppKit retains the full hit area, dragging and overlay fades.
+final class PaperScroller: NSScroller {
+    private var hoverArea: NSTrackingArea?
+    private var hovered = false { didSet { needsDisplay = true } }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard hoverArea == nil else { return }
+        let area = NSTrackingArea(rect:.zero, options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited], owner:self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with:event); hovered = true }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with:event); hovered = false }
+
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+    override func drawKnob() {
+        let knob = rect(for: .knob)
+        guard knob.height > 4 else { return }
+        let mark = NSRect(x:knob.midX-1, y:knob.minY+2, width:2, height:knob.height-4)
+        NSColor(srgbRed:0.21, green:0.17, blue:0.13, alpha:hovered ? 0.32 : 0.17).setFill()
+        NSBezierPath(roundedRect:mark, xRadius:1, yRadius:1).fill()
+    }
+
+    static func install(in scroll: NSScrollView) {
+        guard let original = scroll.verticalScroller, !(original is PaperScroller) else { return }
+        let scroller = PaperScroller(frame:original.frame)
+        scroller.controlSize = original.controlSize
+        scroll.verticalScroller = scroller
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+}
+
 // Track the panel even when SwiftUI suppresses hover events in an inactive app.
 private final class StickyHost: NSHostingView<DesktopNote> {
     private var tracking: NSTrackingArea?
+    override func layout() {
+        super.layout()
+        // Switching between Markdown and TextEditor replaces the native scroll view.
+        func styleScrollView(in view: NSView) {
+            if let scroll = view as? NSScrollView { PaperScroller.install(in:scroll) }
+            else { view.subviews.forEach(styleScrollView) }
+        }
+        styleScrollView(in:self)
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         guard tracking == nil else { return }
@@ -320,7 +362,7 @@ struct DesktopNote: View {
                 }
             }
             .overlay(alignment:.top) {
-                Handle().frame(height:34).background(CursorArea(cursor:.openHand)).padding(.top,-10).padding(.horizontal,round ? 53 : 0)
+                Handle().frame(height:41).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? 53 : 0)
                 if hover.inside || editing {
                     HStack(spacing:5) {
                         if editing { control("checkmark", "完成编辑") { store.finish() } }

@@ -107,18 +107,91 @@ struct Paper: View {
             if style.shape == .circle { Circle().stroke(.white.opacity(0.55),lineWidth:1) }
         }
         .overlay(alignment:.top) {
-            if style.tape {
-                GeometryReader { geo in
-                    Rectangle().fill(LinearGradient(colors:[Color(rgb:0xDCD6C9),Color(rgb:0xCEC4AF)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                        .overlay(Image(nsImage:Stationery.sheets[.cream]!.flat).resizable().opacity(0.12))
-                        .overlay(Rectangle().stroke(.white.opacity(0.64),lineWidth:0.8))
-                        .opacity(0.55).shadow(color:.black.opacity(0.08),radius:1,y:1)
-                        .frame(width:geo.size.width*0.39,height:min(32,geo.size.width*0.083))
-                        .rotationEffect(.degrees(compact ? -2 : -3))
-                        .position(x:geo.size.width/2,y:1)
+            PaperFastener(kind:style.fastener, compact:compact)
+        }.allowsHitTesting(false)
+    }
+}
+
+// All attachments use the top edge of the sheet as their origin.
+struct PaperFastener: View {
+    let kind: Fastener
+    var compact = false
+    var thumbnail = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale: CGFloat = thumbnail ? 0.62 : (compact ? 0.7 : 1)
+            let center = geo.size.width / 2
+            switch kind {
+            case .tape:
+                let width = thumbnail ? 37 : geo.size.width * 0.39
+                TapeStrip().fill(LinearGradient(colors:[Color(rgb:0xE5DDCA),Color(rgb:0xD1C9B3)], startPoint:.top, endPoint:.bottom))
+                    .overlay(Image(nsImage:Stationery.sheets[.cream]!.flat).resizable().opacity(0.22).clipShape(TapeStrip()))
+                    .overlay(TapeStrip().stroke(.white.opacity(0.68),lineWidth:0.65))
+                    .frame(width:width,height:min(28,width * (thumbnail ? 0.34 : 0.215)))
+                    .opacity(0.58).shadow(color:.black.opacity(0.13),radius:0.8,y:0.8)
+                    .rotationEffect(.degrees(compact ? -2 : -3))
+                    .position(x:center,y:1)
+            case .pin:
+                PushPin().scaleEffect(scale).position(x:center-2*scale,y:5*scale)
+            case .clip:
+                PaperClip().rotationEffect(.degrees(-11)).scaleEffect(scale).position(x:center,y:7*scale)
+            case .none:
+                EmptyView()
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct TapeStrip: Shape {
+    func path(in rect: CGRect) -> Path {
+        let teeth = max(4,Int(rect.height / 2.4))
+        return Path { path in
+            for side in [0,1] {
+                for i in 0...teeth*2 {
+                    let cut: CGFloat = i.isMultiple(of:2) ? 0 : 0.95
+                    let y = rect.height * CGFloat(i) / CGFloat(teeth*2)
+                    let point = side == 0 ? CGPoint(x:cut,y:y) : CGPoint(x:rect.width-cut,y:rect.height-y)
+                    if side == 0 && i == 0 { path.move(to:point) } else { path.addLine(to:point) }
                 }
             }
-        }.allowsHitTesting(false)
+            path.closeSubpath()
+        }
+    }
+}
+
+private struct PushPin: View {
+    var body: some View {
+        ZStack {
+            Ellipse().fill(.black.opacity(0.26)).frame(width:25,height:14)
+                .rotationEffect(.degrees(24)).blur(radius:3).offset(x:8,y:11)
+            Ellipse().fill(Color(rgb:0x521509).opacity(0.48)).frame(width:19,height:12)
+                .rotationEffect(.degrees(-25)).blur(radius:1).offset(x:5,y:9)
+            Image(nsImage:Stationery.pushPin).resizable().interpolation(.high)
+                .frame(width:29,height:29)
+        }
+    }
+}
+
+private struct PaperClip: View {
+    var body: some View {
+        // The short inner loop sits behind the sheet. The top bend bridges the edge.
+        let clip = Image(nsImage:Stationery.paperClip).resizable().interpolation(.high)
+        ZStack {
+            clip.opacity(0.16).blur(radius:0.6)
+            clip.mask {
+                Path { path in
+                    path.move(to:.zero)
+                    path.addLine(to:CGPoint(x:22,y:0))
+                    path.addLine(to:CGPoint(x:22,y:17))
+                    path.addLine(to:CGPoint(x:0,y:13))
+                    path.closeSubpath()
+                    path.addRect(CGRect(x:0,y:10,width:5.2,height:34))
+                    path.addRect(CGRect(x:15.4,y:10,width:6.6,height:34))
+                    path.addRect(CGRect(x:0,y:36.5,width:22,height:7.5))
+                }
+            }.shadow(color:.black.opacity(0.42),radius:0.65,x:0.65,y:0.9)
+        }.frame(width:22,height:44)
     }
 }
 

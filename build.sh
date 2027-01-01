@@ -5,7 +5,7 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 app=dist/DeskPaper.app
 ext="$app/Contents/PlugIns/DeskPaperFinder.appex"
 mkdir -p "$app/Contents/"{Resources,MacOS} "$ext/Contents/MacOS"
-cp Resources/Paper.png "$app/Contents/Resources/"
+cp Resources/{Paper,PushPin,PaperClip}.png "$app/Contents/Resources/"
 cp Resources/Info.plist "$app/Contents/"
 cp design/icon/DeskPaper-D-Joined.icns "$app/Contents/Resources/DeskPaper.icns"
 cp FinderExtension/Info.plist "$ext/Contents/"

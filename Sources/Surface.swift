@@ -1,9 +1,22 @@
 import AppKit
 import SwiftUI
 import CoreImage
+import ImageIO
 
 // Render the stock once per tint. Preserve the highlights and deep fold shading.
 enum Stationery {
+    // Downsample the metal highlights before SwiftUI scales and rotates each sheet.
+    private static func fastener(_ name: String) -> NSImage {
+        let url = Bundle.main.url(forResource:name,withExtension:"png")!
+        let source = CGImageSourceCreateWithURL(url as CFURL, nil)!
+        let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+                                       kCGImageSourceThumbnailMaxPixelSize:180]
+        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)!
+        return NSImage(cgImage:image, size:.zero)
+    }
+    static let pushPin = fastener("PushPin")
+    static let paperClip = fastener("PaperClip")
+
     struct Stock {
         let curled: NSImage
         let flat: NSImage

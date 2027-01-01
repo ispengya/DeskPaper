@@ -53,7 +53,7 @@ struct BoardCard: View {
 
             }
         }
-        .padding(.horizontal,20).padding(.top,card.tape ? 24 : 22).padding(.bottom,20)
+        .padding(.horizontal,20).padding(.top,card.fastener == .none ? 22 : 24).padding(.bottom,20)
         .frame(minHeight:100)
         .background(Paper(style:card,curl:note.curl,compact:true))
         .contentShape(Rectangle())

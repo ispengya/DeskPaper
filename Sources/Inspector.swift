@@ -35,7 +35,7 @@ struct Inspector: View {
                     MarkdownBody(note: sample) { row in
                         if let id = target?.id { store.change(id){ $0.toggle(row) } }
                         else { var copy = sample; copy.toggle(row); exampleText = copy.text }
-                    }
+                    }.background(PreviewScroller())
                 }.scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor((s.shape == .strip || s.shape == .circle) && sample.lines.count == 1 ? .center:.top)
                 .padding(.horizontal,inset).padding(.top,max(inset+8,37)).padding(.bottom,inset)
@@ -51,7 +51,7 @@ struct Inspector: View {
                     Text("纸张形状").font(.system(size:19,weight:.semibold))
                     HStack(spacing:0) {
                         ForEach(SheetShape.allCases,id:\.self) { kind in
-                            let small = PaperStyle(shape:kind,tint:s.tint,tape:false,shadow:false)
+                            let small = PaperStyle(shape:kind,tint:s.tint,fastener:.none,shadow:false)
                             Button { style.shape.wrappedValue = kind } label: {
                                 VStack(spacing:7) {
                                     Paper(style:small,compact:true)
@@ -76,6 +76,7 @@ struct Inspector: View {
                             }.buttonStyle(.plain).help(tint.rawValue).accessibilityLabel(tint.rawValue)
                         }
                     }
+                    FastenerPicker(selection:style.fastener, tint:s.tint)
                     Divider()
                     HStack {
                         Text("字体").frame(width:105,alignment:.leading)
@@ -101,7 +102,6 @@ struct Inspector: View {
                         }),supportsOpacity:false).labelsHidden()
                     }
                     Divider()
-                    HStack { Text("顶部胶带"); Spacer(); Toggle("顶部胶带",isOn:style.tape).labelsHidden() }
                     HStack { Text("纸张投影"); Spacer(); Toggle("纸张投影",isOn:style.shadow).labelsHidden() }
                     Divider()
                     HStack {
@@ -121,6 +121,48 @@ struct Inspector: View {
                 }.toggleStyle(PaperSwitch()).font(.system(size:17,weight:.medium)).padding(.horizontal,30).padding(.vertical,23)
             }.frame(width:width).background(Color.white)
         }
+        }
+    }
+}
+
+// Scope the custom scroller to the paper, leaving the settings sidebar alone.
+private struct PreviewScroller: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let scroll = enclosingScrollView { PaperScroller.install(in:scroll) }
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
+private struct FastenerPicker: View {
+    @Binding var selection: Fastener
+    let tint: Tint
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:8) {
+            Text("固定方式").font(.system(size:19,weight:.semibold))
+            HStack(spacing:0) {
+                ForEach(Fastener.allCases, id: \.self) { kind in
+                    Button { selection = kind } label: {
+                        VStack(spacing:5) {
+                            PaperTexture(tint:tint, curl:.flat)
+                                .clipShape(RoundedRectangle(cornerRadius:3))
+                                .frame(width:58, height:29)
+                                .shadow(color:.black.opacity(0.13), radius:1, y:1)
+                                .overlay(alignment:.top) {
+                                    PaperFastener(kind:kind, compact:true, thumbnail:true)
+                                }
+                                .padding(.top,10).frame(width:76, height:55)
+                                .overlay(RoundedRectangle(cornerRadius:10).stroke(selection == kind ? Color.blue : .clear, lineWidth:2))
+                            Text(kind.rawValue).font(.system(size:15))
+                        }.frame(maxWidth:.infinity).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(selection == kind ? .isSelected : [])
+                }
+            }
         }
     }
 }
