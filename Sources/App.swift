@@ -26,7 +26,7 @@ import SwiftUI
         }
         installMenus()
         let frame = NSScreen.main!.visibleFrame
-        let rect = NSRect(x:0,y:0,width:min(1150,frame.width-60),height:min(671,frame.height-55))
+        let rect = NSRect(x:0,y:0,width:min(1150,frame.width-60),height:min(710,frame.height-55))
         main = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         main.title = "DeskPaper"
         main.collectionBehavior = [.primary]
@@ -42,7 +42,7 @@ import SwiftUI
         workspace.main = main
         workspace.library.notes.forEach(workspace.install)
         if requests.isEmpty {
-            if workspace.library.openBoard || workspace.library.notes.isEmpty {
+            if workspace.library.openStyles || workspace.library.notes.isEmpty {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.workspace.editing == nil else { return }
                     self.workspace.show()
@@ -62,7 +62,7 @@ import SwiftUI
             if let workspace { workspace.create(at:point) } else { requests.append(point) }
         }
     }
-    func applicationDidChangeScreenParameters(_ notification: Notification) { workspace?.relayout() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { workspace?.relayout(); workspace?.objectWillChange.send() }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         workspace?.show()
         return false
@@ -79,14 +79,13 @@ import SwiftUI
         return .terminateNow
     }
     @objc func newNote() { workspace.create() }
-    @objc func board() { workspace.show() }
-    @objc func styles() { workspace.show(1) }
-    @objc func preferences() { workspace.show(2) }
+    @objc func styles() { workspace.show() }
+    @objc func preferences() { workspace.showSettings() }
     @objc func visibility() { workspace.toggleVisibility() }
     @objc func restore() { workspace.undoRemoval() }
     func windowWillClose(_ notification: Notification) {
         main.contentView = nil
-        // Return unused layout allocations once AppKit finishes closing the board.
+        // Return unused layout allocations once AppKit finishes closing the editor.
         DispatchQueue.main.async { malloc_zone_pressure_relief(nil,0) }
     }
     @objc func closeWindow() {
@@ -124,7 +123,6 @@ import SwiftUI
             edit.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key)
         }
         let windows = submenu("窗口")
-        add(windows,"打开总览",#selector(board),"1")
         add(windows,"便签样式…",#selector(styles),"2")
         windows.delegate = self
         windows.autoenablesItems = false
@@ -138,7 +136,6 @@ import SwiftUI
         menu.delegate = self
         menu.autoenablesItems = false
         add(menu,"新建便利贴",#selector(newNote),icon:"plus")
-        add(menu,"打开总览",#selector(board),icon:"rectangle.split.3x1")
         add(menu,"便签样式…",#selector(styles),icon:"paintpalette")
         menu.addItem(.separator())
         add(menu,"隐藏所有便签",#selector(visibility),icon:"square.stack")

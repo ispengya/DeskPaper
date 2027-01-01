@@ -4,7 +4,15 @@ import IOSurface
 @MainActor final class Workspace: ObservableObject {
     @Published var library: Library {
         didSet {
-            for note in library.notes { panels[note.id]?.surface?.update(note) }
+            let previous = Dictionary(oldValue.notes.map { ($0.id,$0) }, uniquingKeysWith:{ first,_ in first })
+            for note in library.notes {
+                guard let panel = panels[note.id], let old = previous[note.id], old != note else { continue }
+                if old.origin != note.origin || old.style.shape != note.style.shape || old.style.paperScale != note.style.paperScale {
+                    layout(note.id)
+                } else {
+                    panel.surface?.update(displayNote(note,in:bounds(for:note)))
+                }
+            }
             scheduleSave()
         }
     }
@@ -17,10 +25,7 @@ import IOSurface
         }
     }
     @Published var styling: UUID?
-    @Published var search = ""
-    @Published var tab = 0 {
-        didSet { if oldValue == 0 && tab != 0 { search = "" } }
-    }
+    @Published var settingsVisible = false
     @Published var deleted: [[Note]] = []
     @Published var errorMessage: String?
     var panels: [UUID: StickyWindow] = [:]
@@ -63,10 +68,18 @@ import IOSurface
             return false
         }
     }
-    func show(_ page: Int = 0, for id: UUID? = nil) {
-        finish()
+    func show(for id: UUID? = nil) {
         styling = id
-        tab = page
+        settingsVisible = false
+        showWindow()
+    }
+    func showSettings() {
+        if main?.isVisible != true { styling = nil }
+        settingsVisible = true
+        showWindow()
+    }
+    private func showWindow() {
+        finish()
         if let main, main.contentView == nil {
             let size = main.frame.size
             main.contentView = NSHostingView(rootView:MainView(store:self).ignoresSafeArea())
@@ -78,7 +91,7 @@ import IOSurface
     func create(at point: CGPoint? = nil) {
         let mouse = point ?? NSEvent.mouseLocation
         let bounds = screen(at: mouse)
-        let size = library.defaults.shape.size
+        let size = library.defaults.fitted(to:bounds.size).panelSize
         let shift = CGFloat((library.notes.count % 7) - 3)*23
         let start = point.map { CGPoint(x:$0.x-54,y:$0.y-size.height-9) }
             ?? CGPoint(x:bounds.midX-size.width/2+shift,y:bounds.midY-size.height/2-shift)
@@ -150,14 +163,20 @@ import IOSurface
     }
     func install(_ n: Note) {
         let panel = StickyWindow()
-        panel.contentView = NoteSurface(store:self,note:n)
+        panel.contentView = NoteSurface(store:self,note:displayNote(n,in:bounds(for:n)))
         panels[n.id] = panel
         let id = n.id
         panel.onBlur = { [weak self] in if self?.editing == id { self?.finish() } }
+        panel.onResize = { [weak self] frame,corner,delta,area in
+            self?.resize(id,from:frame,corner:corner,delta:delta,in:area)
+        }
         panel.onDrag = { [weak self,weak panel] in
             guard let self, let panel else { return }
+            guard let note = self.note(id) else { return }
+            let area = self.screen(at:NSEvent.mouseLocation)
+            let size = note.style.fitted(to:area.size).panelSize
+            let p = clamped(panel.frame.origin,size:size,in:area)
             self.raise(id)
-            let p = clamped(panel.frame.origin, size:panel.frame.size, in:self.screen(at:NSEvent.mouseLocation))
             panel.setFrameOrigin(p)
             self.change(id) { $0.origin = p }
         }
@@ -165,23 +184,131 @@ import IOSurface
         panel.surface?.refresh()
         if !hidden { panel.orderFrontRegardless() }
     }
+    func bounds(for note: Note) -> CGRect {
+        // A saved origin stays on its own screen even if the requested paper grows across a seam.
+        if NSScreen.screens.contains(where:{ $0.frame.contains(note.origin) }) { return screen(at:note.origin) }
+        let size = note.style.panelSize
+        return screen(at:CGPoint(x:note.origin.x+size.width/2,y:note.origin.y+size.height/2))
+    }
+    func displayNote(_ note:Note, in area:CGRect) -> Note {
+        var copy = note
+        copy.style = note.style.fitted(to:area.size)
+        return copy
+    }
     func layout(_ id: UUID) {
         guard let n = note(id), let panel = panels[id] else { return }
-        let paper = n.style.shape.size
-        let size = CGSize(width:paper.width+60, height:paper.height+66)
-        let center = CGPoint(x:n.origin.x+size.width/2, y:n.origin.y+size.height/2)
-        let p = clamped(n.origin,size:size,in:screen(at:center))
+        let area = bounds(for:n)
+        let display = displayNote(n,in:area)
+        let size = display.style.panelSize
+        let p = clamped(n.origin,size:size,in:area)
         panel.collectionBehavior = library.shareSpaces ? [.stationary,.ignoresCycle,.canJoinAllSpaces,.canJoinAllApplications] : [.stationary,.ignoresCycle,.canJoinAllApplications]
-        panel.setFrame(CGRect(origin:p,size:size),display:true)
+        let frame = CGRect(origin:p,size:size)
+        if panel.frame != frame { panel.setFrame(frame,display:false) }
+        panel.surface?.update(display)
+    }
+    func restoreSize(_ id:UUID) {
+        change(id) { note in note.style.paperScale = library.defaults.paperScale?.constrained(for:note.style.shape) }
+    }
+    func resize(_ id:UUID, from frame:CGRect, corner:ResizeCorner, delta:CGSize, in area:CGRect) {
+        guard let n = note(id) else { return }
+        let result = corner.resized(frame,shape:n.style.shape,delta:delta,in:area)
+        change(id) {
+            $0.style.paperScale = result.scale
+            $0.origin = result.origin
+        }
     }
     func relayout() { library.notes.forEach { layout($0.id) } }
+}
+
+// AppKit coordinates start in the bottom-left. Each drag uses the original
+// frame and the total mouse displacement so rounding can't accumulate.
+enum ResizeCorner: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+    var left: Bool { self == .topLeft || self == .bottomLeft }
+    var top: Bool { self == .topLeft || self == .topRight }
+    var cursor: NSCursor {
+        if #available(macOS 15,*) {
+            let position: NSCursor.FrameResizePosition = top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
+            return .frameResize(position:position,directions:.all)
+        }
+        return left == top ? Self.downCursor : Self.upCursor
+    }
+    private static let downCursor = diagonal("arrow.up.left.and.arrow.down.right")
+    private static let upCursor = diagonal("arrow.up.right.and.arrow.down.left")
+    private static func diagonal(_ name:String) -> NSCursor {
+        guard let icon = NSImage(systemSymbolName:name,accessibilityDescription:nil) else { return .crosshair }
+        return NSCursor(image:icon,hotSpot:CGPoint(x:icon.size.width/2,y:icon.size.height/2))
+    }
+    func point(in size:CGSize) -> CGPoint {
+        CGPoint(x:left ? 30 : size.width-30, y:top ? size.height-33 : 33)
+    }
+    func resized(_ frame:CGRect, shape:SheetShape, delta:CGSize, in area:CGRect) -> (scale:PaperScale,origin:CGPoint) {
+        let base = shape.size
+        let w = frame.width - 60 + (left ? -delta.width : delta.width)
+        let h = frame.height - 66 + (top ? delta.height : -delta.height)
+        let maxW = (left ? frame.maxX-area.minX : area.maxX-frame.minX) - 60
+        let maxH = (top ? area.maxY-frame.minY : frame.maxY-area.minY) - 66
+        let common = (w*base.width+h*base.height)/(base.width*base.width+base.height*base.height)
+        let raw = shape.freeResize ? PaperScale(w/base.width,h/base.height) : PaperScale(common)
+        let requested = raw.constrained(for:shape)
+        let x = min(requested.x,max(1,maxW)/base.width), y = min(requested.y,max(1,maxH)/base.height)
+        let scale = shape.freeResize ? PaperScale(x,y) : PaperScale(min(x,y))
+        let size = PaperStyle(shape:shape,paperScale:scale).panelSize
+        return (scale, CGPoint(x:left ? frame.maxX-size.width : frame.minX, y:top ? frame.minY : frame.maxY-size.height))
+    }
+}
+
+private struct ResizeHandles: View {
+    @ObservedObject var hover: NoteHover
+    var body: some View {
+        if hover.inside {
+            GeometryReader { proxy in
+                ForEach(ResizeCorner.allCases,id:\.self) { corner in
+                    let pt = corner.point(in:proxy.size)
+                    Circle().fill(.white).overlay(Circle().strokeBorder(.black.opacity(0.35)))
+                        .frame(width:9,height:9).shadow(color:.black.opacity(0.18),radius:1,y:1)
+                        .background(Color.white.opacity(0.01).frame(width:24,height:24))
+                        .position(x:pt.x,y:proxy.size.height-pt.y)
+                }
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
 }
 
 final class StickyWindow: NSPanel, NSWindowDelegate {
     static let restingLevel = NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.desktopIconWindow))+1)
     fileprivate let cursorAreas = NSHashTable<CursorArea.Region>.weakObjects()
     fileprivate var surface: NoteSurface? { contentView as? NoteSurface }
+    private var resizeDrag: (corner:ResizeCorner, frame:CGRect, start:CGPoint, area:CGRect)?
+    var onResize: ((CGRect,ResizeCorner,CGSize,CGRect) -> Void)?
+    private func resizeCorner(at point:CGPoint) -> ResizeCorner? {
+        ResizeCorner.allCases.first { corner in
+            let p = corner.point(in:frame.size)
+            return abs(point.x-p.x) <= 12 && abs(point.y-p.y) <= 12
+        }
+    }
+    private func handleResize(_ event:NSEvent) -> Bool {
+        if event.type == .leftMouseDown, let corner = resizeCorner(at:event.locationInWindow) {
+            let area = (screen ?? NSScreen.main!).visibleFrame.insetBy(dx:4,dy:4)
+            resizeDrag = (corner,frame,convertPoint(toScreen:event.locationInWindow),area)
+            surface?.dragging = true
+            corner.cursor.set()
+            return true
+        }
+        guard let drag = resizeDrag, event.type == .leftMouseDragged || event.type == .leftMouseUp else { return false }
+        let point = convertPoint(toScreen:event.locationInWindow)
+        let delta = CGSize(width:point.x-drag.start.x,height:point.y-drag.start.y)
+        if event.type == .leftMouseDragged { onResize?(drag.frame,drag.corner,delta,drag.area) }
+        else {
+            resizeDrag = nil
+            surface?.dragging = false
+            if let corner = resizeCorner(at:event.locationInWindow) { corner.cursor.set() }
+            else { NSCursor.arrow.set() }
+        }
+        return true
+    }
     override func sendEvent(_ event: NSEvent) {
+        if handleResize(event) { return }
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .scrollWheel: surface?.activate()
         case .keyDown where isKeyWindow && !(firstResponder is NSTextView):
@@ -325,17 +452,15 @@ private final class NoteSurface: NSView {
 
     private func needsScrolling() -> Bool {
         // Measure with the same width and padding as the viewport, including line wraps.
-        let round = note.style.shape == .circle
-        let size = note.style.shape.size
-        let available = size.height - (round ? 106 : 58) - note.curl.topInset - note.curl.bottomInset
+        let viewport = PaperLayout(note.style,curl:note.curl).viewport
         let body = MarkdownBody(note:note) { _ in }
             .padding(.horizontal,6).fixedSize(horizontal:false,vertical:true)
             .environment(\.colorScheme,.light)
         let measurement = ImageRenderer(content:body)
-        measurement.proposedSize = ProposedViewSize(width:size.width - (round ? 76 : 28), height:nil)
+        measurement.proposedSize = ProposedViewSize(width:viewport.width, height:nil)
         var height: CGFloat = 0
         measurement.render { size, _ in height = size.height }
-        return height > available
+        return height > viewport.height
     }
     func update(_ newNote: Note) {
         guard newNote.text != note.text || newNote.style != note.style || newNote.manual != note.manual else { return }
@@ -403,8 +528,7 @@ private final class NoteSurface: NSView {
 private struct RestingNote: View {
     let note: Note
     var body: some View {
-        let round = note.style.shape == .circle
-        let center = (round || note.style.shape == .strip) && note.lines.count == 1
+        let center = note.style.shape.centered && note.lines.count == 1
         ZStack {
             Paper(style:note.style,curl:note.curl)
             // Match the ScrollView viewport. A fixed-height paragraph must never
@@ -415,7 +539,7 @@ private struct RestingNote: View {
                     .frame(width:viewport.size.width,height:viewport.size.height,alignment:center ? .center:.top)
                     .clipped()
             }
-                .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37 + note.curl.topInset).padding(.bottom,round ? 53 : 21 + note.curl.bottomInset)
+                .padding(PaperLayout(note.style,curl:note.curl).insets)
         }
         .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(note.style.tilt))
@@ -447,6 +571,7 @@ private final class StickyHost: NSHostingView<DesktopNote> {
 
 extension StickyWindow {
     func noteCursor(at point: CGPoint) -> NSCursor {
+        if let corner = resizeCorner(at:point) { return corner.cursor }
         surface?.activate()
         var cursor = NSCursor.iBeam
         for area in cursorAreas.allObjects where area.window === self && !area.isHiddenOrHasHiddenAncestor {
@@ -539,7 +664,6 @@ struct DesktopNote: View {
 
     var body: some View {
         let n = note
-        let round = n.style.shape == .circle
         ZStack {
             // WindowServer hit-tests the backing surface of transparent panels.
             // A SwiftUI contentShape alone leaves holes between the ink strokes.
@@ -552,15 +676,15 @@ struct DesktopNote: View {
                     .scrollContentBackground(.hidden).font(.system(size:min(n.style.size,20)))
                     .foregroundStyle(Color(rgb:n.style.ink))
                     .onExitCommand { store.finish() }
-                    .padding(.horizontal,round ? 44 : 14).padding(.top,round ? 48 : 34 + n.curl.topInset).padding(.bottom,round ? 48 : 18 + n.curl.bottomInset)
+                    .padding(PaperLayout(n.style,curl:n.curl,editing:true).insets)
             } else {
                 ScrollView {
                     MarkdownBody(note:n, desktop:true) { index in store.change(id) { $0.toggle(index) } }
                         .padding(.horizontal,6)
                 }.scrollBounceBehavior(.basedOnSize)
-                    .defaultScrollAnchor((round || n.style.shape == .strip) && n.lines.count == 1 ? .center:.top)
+                    .defaultScrollAnchor(n.style.shape.centered && n.lines.count == 1 ? .center:.top)
                     .contentShape(Rectangle()).onTapGesture { store.edit(id) }
-                    .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37 + n.curl.topInset).padding(.bottom,round ? 53 : 21 + n.curl.bottomInset)
+                    .padding(PaperLayout(n.style,curl:n.curl).insets)
             }
         }
         .overlay(alignment:.top) {
@@ -569,7 +693,20 @@ struct DesktopNote: View {
         .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
         .padding(.horizontal,30).padding(.vertical,33)
-        .contextMenu { NoteActions(store:store,note:n) }
+        .overlay { ResizeHandles(hover:hover) }
+        .contextMenu {
+            Button("编辑原文") { store.edit(id) }
+            Button("便签样式…") { store.show(for:id) }
+            Button("恢复默认大小") { store.restoreSize(id) }
+            if n.progress.total == 0 {
+                Button(n.manual == .done ? "标为未完成" : "标为完成") {
+                    store.change(id) { $0.manual = n.manual == .done ? .memo : .done }
+                }
+            }
+            Divider()
+            Button("新建便利贴") { store.create() }
+            Button("移除便签",role:.destructive) { store.remove([id]) }
+        }
         .environment(\.colorScheme,.light)
     }
 }
@@ -582,23 +719,27 @@ private struct PaperToolbar: View {
     @ObservedObject var hover: NoteHover
 
     var body: some View {
-        let round = note.style.shape == .circle
+        let shape = note.style.shape
+        let round = [.circle,.cat,.cloud,.arch,.tag].contains(shape)
+        let factor = note.style.paperSize.height / shape.size.height
+        let controlInset = min(68,note.style.paperSize.width*0.23)
+        let gripHeight: CGFloat = shape == .cat ? 71*factor : (shape == .cloud ? 60*factor : 41)
         let id = note.id
         let curl = note.curl
-        let inset = curl.corner == .upper ? 7 + curl.extent(in:note.style.shape.size).width * 0.36 : 7
+        let inset = curl.corner == .upper ? 7 + curl.extent(in:note.style.paperSize).width * 0.36 : 7
         ZStack(alignment:.top) {
-            Handle().frame(height:41).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? 53 : 0)
+            Handle().frame(height:gripHeight).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? min(53,note.style.paperSize.width*0.15) : 0)
             if hover.inside || editing {
                 HStack(spacing:4) {
                     if editing { PaperControl("checkmark", "完成编辑") { store.finish() } }
                     else { PaperControl("plus", "新建便利贴") { store.create() } }
                     Spacer()
-                    PaperControl("paintpalette", "便签样式") { store.show(1,for:id) }
+                    PaperControl("paintpalette", "便签样式") { store.show(for:id) }
                     PaperControl("trash", "移除便签") { store.remove([id]) }
                 }
-                .padding(.leading,round ? 68 : (curl.left ? inset : 7))
-                .padding(.trailing,round ? 68 : (curl.left ? 7 : inset))
-                .padding(.top,round ? 21 : 4 + curl.topInset)
+                .padding(.leading,round ? controlInset : (curl.left ? inset : 7))
+                .padding(.trailing,round ? controlInset : (curl.left ? 7 : inset))
+                .padding(.top,shape == .cat || shape == .cloud ? 36*factor : (round ? 21*factor : 4 + curl.topInset))
             }
         }
     }

@@ -12,15 +12,22 @@ extension Typeface {
         case .pen: return "HanziPenSC-W3"
         case .kai: return "STKaitiSC-Regular"
         case .song: return "STSongti-SC-Regular"
+        case .journal: return "HannotateSC-W5"
+        case .brush: return "STXingkaiSC-Light"
+        case .round: return "STYuanti-SC-Bold"
+        case .doll: return "DFWaWaSC-W5"
+        case .script: return "MLingWaiMedium-SC"
+        case .poster: return "YuppySC-Regular"
+        case .stone: return "WeibeiSC-Bold"
         case .system, .mono: return nil
         }
     }
-    var sampleFont: NSFont {
-        if let postScriptName, let font = NSFont(name:postScriptName,size:17) { return font }
-        return self == .mono ? .monospacedSystemFont(ofSize:17,weight:.regular) : .systemFont(ofSize:17)
-    }
+    private static let installed = Set(allCases.filter { face in
+        face.postScriptName.map { NSFont(name:$0,size:17) != nil } ?? true
+    })
+    var available: Bool { Self.installed.contains(self) }
     func font(_ points: CGFloat) -> Font {
-        if let postScriptName { return .custom(postScriptName,size:points) }
+        if let postScriptName, available { return .custom(postScriptName,size:points) }
         return .system(size:points,design:self == .mono ? .monospaced : .default)
     }
 }
@@ -123,7 +130,7 @@ extension Note {
         case 3...5: corner = .lower
         default: corner = nil
         }
-        return PaperCurl(corner:style.shape == .circle ? nil : corner, left:b.1 < 128,
+        return PaperCurl(corner:style.shape.curls ? corner : nil, left:b.1 < 128,
                          reach:unit(b.2), aspect:unit(b.3), lift:unit(b.4), bias:unit(b.5),
                          wrinkle:b.10 % 3 == 0 ? 0.55 + 0.45 * unit(b.11) : 0)
     }
@@ -142,6 +149,110 @@ struct PaperEdge: Shape {
     func path(in rect: CGRect) -> Path {
         if kind == .circle { return Path(ellipseIn:rect) }
         let w = rect.width, h = rect.height
+        if !kind.curls {
+            var edge = Path()
+            switch kind {
+            case .rounded:
+                return Path(roundedRect:rect,cornerRadius:min(w,h)*0.16)
+            case .arch:
+                edge.move(to:CGPoint(x:0,y:h))
+                edge.addLine(to:CGPoint(x:0,y:w/2))
+                edge.addArc(center:CGPoint(x:w/2,y:w/2),radius:w/2,startAngle:.degrees(180),endAngle:.degrees(360),clockwise:false)
+                edge.addLine(to:CGPoint(x:w,y:h))
+            case .bookmark:
+                edge.move(to:.zero); edge.addLine(to:CGPoint(x:w,y:0))
+                edge.addLine(to:CGPoint(x:w,y:h));edge.addLine(to:CGPoint(x:w/2,y:h*0.89));edge.addLine(to:CGPoint(x:0,y:h))
+            case .tag:
+                let cut = min(w,h)*0.19
+                edge.move(to:CGPoint(x:0,y:cut));edge.addLine(to:CGPoint(x:cut,y:0))
+                edge.addLine(to:CGPoint(x:w-cut,y:0));edge.addLine(to:CGPoint(x:w,y:cut))
+                edge.addLine(to:CGPoint(x:w,y:h));edge.addLine(to:CGPoint(x:0,y:h))
+            case .notebook:
+                edge.addRect(CGRect(x:0,y:0,width:w,height:h))
+                let n = w > 80 ? 10 : 6, step = w/CGFloat(n)
+                for i in 0..<n {
+                    let x = step*(CGFloat(i)+0.5), radius = step*0.14
+                    // Opposite winding cuts the binding holes out of the paper and shadow.
+                    edge.move(to:CGPoint(x:x+radius,y:step*0.46))
+                    edge.addArc(center:CGPoint(x:x,y:step*0.46),radius:radius,startAngle:.degrees(360),endAngle:.zero,clockwise:true)
+                    edge.closeSubpath()
+                }
+            case .cloud:
+                edge.move(to:CGPoint(x:0.18*w,y:0.85*h))
+                edge.addCurve(to:CGPoint(x:0.2*w,y:0.22*h),control1:CGPoint(x:-0.055*w,y:0.85*h),control2:CGPoint(x:-0.055*w,y:0.22*h))
+                edge.addCurve(to:CGPoint(x:0.61*w,y:0.12*h),control1:CGPoint(x:0.23*w,y:0.02*h),control2:CGPoint(x:0.46*w,y:-0.10*h))
+                edge.addCurve(to:CGPoint(x:0.83*w,y:0.28*h),control1:CGPoint(x:0.72*w,y:0.05*h),control2:CGPoint(x:0.84*w,y:0.12*h))
+                edge.addCurve(to:CGPoint(x:0.79*w,y:0.85*h),control1:CGPoint(x:1.055*w,y:0.27*h),control2:CGPoint(x:1.055*w,y:0.89*h))
+                edge.addCurve(to:CGPoint(x:0.48*w,y:0.94*h),control1:CGPoint(x:0.74*w,y:1.03*h),control2:CGPoint(x:0.56*w,y:h))
+                edge.addCurve(to:CGPoint(x:0.18*w,y:0.85*h),control1:CGPoint(x:0.34*w,y:1.04*h),control2:CGPoint(x:0.22*w,y:0.98*h))
+            case .cat:
+                edge.move(to:CGPoint(x:w*0.04,y:h*0.33))
+                edge.addQuadCurve(to:CGPoint(x:w*0.08,y:0),control:CGPoint(x:w*0.02,y:h*0.04))
+                edge.addQuadCurve(to:CGPoint(x:w*0.30,y:h*0.13),control:CGPoint(x:w*0.13,y:0))
+                edge.addQuadCurve(to:CGPoint(x:w*0.70,y:h*0.13),control:CGPoint(x:w*0.5,y:h*0.07))
+                edge.addQuadCurve(to:CGPoint(x:w*0.92,y:0),control:CGPoint(x:w*0.87,y:0))
+                edge.addQuadCurve(to:CGPoint(x:w*0.96,y:h*0.33),control:CGPoint(x:w*0.98,y:h*0.04))
+                edge.addCurve(to:CGPoint(x:0.5*w,y:h),control1:CGPoint(x:1.11*w,y:0.83*h),control2:CGPoint(x:0.8*w,y:h))
+                edge.addCurve(to:CGPoint(x:w*0.04,y:h*0.33),control1:CGPoint(x:0.2*w,y:h),control2:CGPoint(x:-0.11*w,y:0.83*h))
+            case .ribbon:
+                edge.move(to:.zero); edge.addLine(to:CGPoint(x:w,y:0))
+                edge.addLine(to:CGPoint(x:w*0.91,y:h/2));edge.addLine(to:CGPoint(x:w,y:h))
+                edge.addLine(to:CGPoint(x:0,y:h));edge.addLine(to:CGPoint(x:w*0.09,y:h/2))
+            case .bubble:
+                let base = h * 0.91
+                let r = min(w,h) * 0.14
+                edge.move(to:CGPoint(x:r,y:0))
+                edge.addLine(to:CGPoint(x:w-r,y:0))
+                edge.addQuadCurve(to:CGPoint(x:w,y:r),control:CGPoint(x:w,y:0))
+                edge.addLine(to:CGPoint(x:w,y:base-r))
+                edge.addQuadCurve(to:CGPoint(x:w-r,y:base),control:CGPoint(x:w,y:base))
+                edge.addLine(to:CGPoint(x:w*0.34,y:base))
+                edge.addQuadCurve(to:CGPoint(x:w*0.15,y:h),control:CGPoint(x:w*0.26,y:h))
+                edge.addQuadCurve(to:CGPoint(x:w*0.20,y:base),control:CGPoint(x:w*0.2,y:h*0.96))
+                edge.addLine(to:CGPoint(x:r,y:base))
+                edge.addQuadCurve(to:CGPoint(x:0,y:base-r),control:CGPoint(x:0,y:base))
+                edge.addLine(to:CGPoint(x:0,y:r))
+                edge.addQuadCurve(to:CGPoint(x:r,y:0),control:.zero)
+            case .ticket:
+                let r = min(w,h)*0.065
+                edge.move(to:CGPoint(x:r,y:0))
+                edge.addLine(to:CGPoint(x:w-r,y:0))
+                edge.addQuadCurve(to:CGPoint(x:w,y:r),control:CGPoint(x:w-r,y:r))
+                for side in [1.0,-1.0] {
+                    let x = side > 0 ? w : 0, y = side > 0 ? h : 0
+                    edge.addLine(to:CGPoint(x:x,y:h/2-r*side))
+                    edge.addCurve(to:CGPoint(x:x,y:h/2+r*side),control1:CGPoint(x:x-1.25*r*side,y:h/2-r*side),control2:CGPoint(x:x-1.25*r*side,y:h/2+r*side))
+                    edge.addLine(to:CGPoint(x:x,y:y-r*side))
+                    edge.addQuadCurve(to:CGPoint(x:x-r*side,y:y),control:CGPoint(x:x-r*side,y:y-r*side))
+                    if side > 0 {
+                        edge.addLine(to:CGPoint(x:r,y:h))
+                        edge.addQuadCurve(to:CGPoint(x:0,y:h-r),control:CGPoint(x:r,y:h-r))
+                    }
+                }
+            case .scallop:
+                let n = w > 80 ? 13 : 7
+                let r = w / CGFloat(2*n+2)
+                edge.move(to:CGPoint(x:r,y:r))
+                for side in 0..<4 {
+                    func point(_ t:CGFloat,_ lift:CGFloat) -> CGPoint {
+                        let v = r + t*(w-2*r)
+                        switch side {
+                        case 0: return CGPoint(x:v,y:r-lift)
+                        case 1: return CGPoint(x:w-r+lift,y:v)
+                        case 2: return CGPoint(x:w-v,y:h-r+lift)
+                        default: return CGPoint(x:r-lift,y:h-v)
+                        }
+                    }
+                    for i in 0..<n {
+                        let a = CGFloat(i)/CGFloat(n), b = CGFloat(i+1)/CGFloat(n)
+                        edge.addCurve(to:point(b,0),control1:point(a,1.33*r),control2:point(b,1.33*r))
+                    }
+                }
+            default: break
+            }
+            edge.closeSubpath()
+            return edge.offsetBy(dx:rect.minX,dy:rect.minY)
+        }
         let r = min(6, min(w,h) * 0.032)
         let lift = elevations(in:rect.size)
         let bend = PaperBend(curl:curl,size:rect.size)
@@ -208,28 +319,19 @@ struct Paper: View {
             }
             PaperTexture(tint:style.tint)
                 .clipShape(shape)
-            if style.ruled == true {
-                GeometryReader { proxy in
-                    let relief = PaperRelief(curl:curl,size:proxy.size)
-                    Path { lines in
-                        let step = compact ? 34.0:40.0
-                        for y in stride(from:step,to:proxy.size.height-9,by:step) {
-                            let width = max(0,proxy.size.width-30)
-                            if relief.creases.isEmpty {
-                                lines.move(to:CGPoint(x:15,y:y))
-                                lines.addLine(to:CGPoint(x:15+width,y:y))
-                            } else {
-                                let rule = relief.stroke(width:width,origin:CGPoint(x:15,y:y)) { _ in 0 }
-                                lines.addPath(rule.offsetBy(dx:15,dy:y))
-                            }
-                        }
-                    }.stroke(.black.opacity(0.12),lineWidth:0.8)
-                }.clipShape(shape)
+            if style.ruling != .plain || style.watermark != nil {
+                PaperPattern(ruling:style.ruling,watermark:style.watermark,curl:curl,compact:compact,artScale:style.decorationScale).clipShape(shape)
+            }
+            if !compact, let sketch = style.sketch {
+                let rect = PaperLayout(style,curl:curl).drawing
+                InkSketch(kind:sketch).frame(width:rect.width,height:rect.height)
+                    .position(x:rect.midX,y:rect.midY).clipShape(shape)
             }
             PaperLighting(shape:shape,tint:style.tint).clipShape(shape)
         }
         .overlay(alignment:.top) {
-            PaperFastener(kind:style.fastener, compact:compact)
+            PaperFastener(kind:style.fastener, tint:style.tint, magnification:style.decorationScale, compact:compact)
+                .offset(y:style.shape == .cat ? style.paperSize.height*0.10 : 0)
         }.allowsHitTesting(false)
     }
 }
@@ -237,12 +339,14 @@ struct Paper: View {
 // All attachments use the top edge of the sheet as their origin.
 struct PaperFastener: View {
     let kind: Fastener
+    let tint: Tint
+    var magnification: CGFloat = 1
     var compact = false
     var thumbnail = false
 
     var body: some View {
         GeometryReader { geo in
-            let scale: CGFloat = thumbnail ? 0.62 : (compact ? 0.7 : 1)
+            let scale: CGFloat = thumbnail ? 0.62 : (compact ? 0.7 : magnification)
             let center = geo.size.width / 2
             switch kind {
             case .tape:
@@ -250,12 +354,12 @@ struct PaperFastener: View {
                 TapeStrip().fill(LinearGradient(colors:[Color(rgb:0xE5DDCA),Color(rgb:0xD1C9B3)], startPoint:.top, endPoint:.bottom))
                     .overlay(Image(nsImage:Stationery.sheet(.cream)).resizable().opacity(0.22).clipShape(TapeStrip()))
                     .overlay(TapeStrip().stroke(.white.opacity(0.68),lineWidth:0.65))
-                    .frame(width:width,height:min(28,width * (thumbnail ? 0.34 : 0.215)))
+                    .frame(width:width,height:min(28*scale,width * (thumbnail ? 0.34 : 0.215)))
                     .opacity(0.58)
                     .rotationEffect(.degrees(compact ? -2 : -3))
                     .position(x:center,y:1)
             case .pin:
-                PushPin().scaleEffect(scale).position(x:center-2*scale,y:5*scale)
+                PushPin(tint:tint).scaleEffect(scale).position(x:center,y:6*scale)
             case .clip:
                 PaperClip().rotationEffect(.degrees(-11)).scaleEffect(scale).position(x:center,y:7*scale)
             case .none:
@@ -283,13 +387,24 @@ private struct TapeStrip: Shape {
 }
 
 private struct PushPin: View {
+    let tint: Tint
+    private var tone: Color {
+        switch tint {
+        case .lemon,.cream,.apricot,.kraft: return Color(rgb:0xC78243)
+        case .coral,.peach,.rose: return Color(rgb:0xC36572)
+        case .lilac,.violet: return Color(rgb:0x8A75BA)
+        case .mint,.green,.sage: return Color(rgb:0x548771)
+        case .blue,.slate,.snow,.lake: return Color(rgb:0x577E9C)
+        }
+    }
     var body: some View {
         ZStack {
-            Ellipse().fill(Color(rgb:0xC86746).opacity(0.18)).frame(width:19,height:12)
-                .rotationEffect(.degrees(-25)).offset(x:5,y:9)
-            Image(nsImage:Stationery.pushPin).resizable().interpolation(.high)
-                .frame(width:29,height:29)
-        }
+            Circle().fill(tone).brightness(-0.16).offset(y:2)
+                .shadow(color:.black.opacity(0.24),radius:2,x:1,y:2)
+            Circle().fill(tone)
+                .overlay(Circle().fill(LinearGradient(colors:[.white.opacity(0.42),.white.opacity(0.04),.black.opacity(0.05)],startPoint:.topLeading,endPoint:.bottomTrailing)))
+                .overlay(Circle().strokeBorder(.white.opacity(0.27),lineWidth:0.7))
+        }.frame(width:21,height:21)
     }
 }
 
@@ -317,32 +432,20 @@ private struct PaperClip: View {
 
 struct MarkdownBody: View {
     let note: Note
-    var compact = false
     var desktop = false
     var paperCurl: PaperCurl? = nil
     var toggle: (Int) -> Void
     var body: some View {
         let style = note.style
         let curl = paperCurl ?? note.curl
-        let points = compact ? min(22, style.size * 0.88) : style.size
-        let centered = style.sketch == .coffee || (!compact && (style.shape == .circle || style.shape == .strip) && note.lines.count == 1)
+        let points = style.size
+        let centered = style.shape.centered && note.lines.count == 1
         let manualDone = note.manual == .done && note.progress.total == 0
-        // Reserve room for the drawing on short sheets and four-line checklists.
-        let decorated = style.sketch != nil && !compact
-        let shortSheet = style.shape == .strip || style.shape == .circle
-        let smallDrawing = shortSheet || note.lines.count >= 4
-        let drawingHeight: CGFloat = compact ? 63 : (smallDrawing ? 42 : 54)
-        let coffeeHeight: CGFloat = compact ? 108 : (smallDrawing ? 42 : 98)
-        VStack(alignment: .leading, spacing: compact ? 7 : (decorated ? 6 : 11)) {
-            if style.sketch == .coffee {
-                InkSketch(kind:.coffee).frame(width:coffeeHeight * 4/3,height:coffeeHeight)
-                    .paperInk(curl)
-                    .frame(maxWidth:.infinity).padding(.top,compact ? 5 : 0)
-            }
+        VStack(alignment: .leading, spacing: style.sketch == nil ? 11 : 6) {
             if note.text.isEmpty { Text("点此开始书写…").opacity(0.52).font(style.face.font(points)).paperInk(curl,text:true) }
             else {
                 ForEach(note.lines) { line in
-                    HStack(alignment: .top, spacing: compact ? 10 : 13) {
+                    HStack(alignment: .top, spacing:13) {
                         if manualDone && line.id == 0 {
                             Image(systemName:"checkmark").bold().foregroundStyle(Color(rgb:0x439441)).paperInk(curl)
                         }
@@ -360,7 +463,7 @@ struct MarkdownBody: View {
                         } else if let bullet = line.bullet { Text(bullet).paperInk(curl) }
                         let attributed = try? AttributedString(markdown: line.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
                         Text(attributed ?? AttributedString(line.body))
-                            .font(compact && style.sketch == .coffee ? .custom("BradleyHandITCTT-Bold",size:points*1.05) : style.face.font(line.heading == 0 ? points : points * (line.heading == 1 ? 1.18 : 1.10)))
+                            .font(style.face.font(line.heading == 0 ? points : points * (line.heading == 1 ? 1.18 : 1.10)))
                             .bold(line.heading > 0 && style.face == .system)
                             .tracking(style.face == .pen ? 0.9 : 0.3)
                             .paperInk(curl,text:true)
@@ -379,12 +482,6 @@ struct MarkdownBody: View {
                     }.font(style.face.font(points))
                         .frame(maxWidth:.infinity,alignment:centered ? .center : .leading)
                 }
-            }
-            if style.sketch == .bicycle || style.sketch == .smile {
-                InkSketch(kind:style.sketch ?? .smile).frame(width:drawingHeight * 4/3,height:drawingHeight)
-                    .paperInk(curl)
-                    .padding(.trailing,!compact && style.sketch == .bicycle ? 10 : 0)
-                    .frame(maxWidth:.infinity,alignment:style.sketch == .smile ? .center:.trailing)
             }
         }.foregroundStyle(Color(rgb:style.ink)).tint(.blue)
         .frame(maxWidth: .infinity, alignment: .leading)

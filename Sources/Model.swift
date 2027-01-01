@@ -1,25 +1,45 @@
 import CoreGraphics
 import Foundation
 
-enum Lane: String, CaseIterable, Codable, Identifiable {
+// Preserve saved manual completion and older note classifications.
+enum Lane: String, Codable {
     case todo = "待办", active = "进行中", done = "已完成", memo = "随记"
-    var id: Self { self }
 }
 
 enum SheetShape: String, CaseIterable, Codable {
     case square = "方形", strip = "长条", circle = "圆形", torn = "撕边"
+    case portrait = "竖笺", ticket = "票根", scallop = "花边", bubble = "对话框"
+    case rounded = "圆角", arch = "拱门", tag = "吊牌", bookmark = "书签"
+    case notebook = "活页", cloud = "云朵", cat = "猫耳", ribbon = "缎带"
+    var freeResize: Bool { [.square,.strip,.portrait,.rounded,.torn,.notebook].contains(self) }
+    var centered: Bool { [.circle,.strip,.ribbon,.cloud,.cat].contains(self) }
+    var curls: Bool { self == .square || self == .strip || self == .torn || self == .portrait }
     var size: CGSize {
         switch self {
         case .square: return CGSize(width: 284, height: 284)
         case .strip: return CGSize(width: 348, height: 146)
         case .circle: return CGSize(width: 272, height: 272)
         case .torn: return CGSize(width: 282, height: 312)
+        case .portrait: return CGSize(width: 250, height: 360)
+        case .ticket: return CGSize(width: 344, height: 224)
+        case .scallop: return CGSize(width: 302, height: 302)
+        case .bubble: return CGSize(width: 316, height: 264)
+        case .rounded: return CGSize(width: 306, height: 268)
+        case .arch: return CGSize(width: 264, height: 346)
+        case .tag: return CGSize(width: 256, height: 322)
+        case .bookmark: return CGSize(width: 216, height: 378)
+        case .notebook: return CGSize(width: 294, height: 336)
+        case .cloud: return CGSize(width: 344, height: 250)
+        case .cat: return CGSize(width: 300, height: 270)
+        case .ribbon: return CGSize(width: 358, height: 150)
         }
     }
 }
 
 enum Tint: String, Codable, CaseIterable {
     case lemon = "奶黄", peach = "樱粉", blue = "雾蓝", green = "浅绿", violet = "淡紫", cream = "米白"
+    case apricot = "杏橙", coral = "珊瑚", rose = "玫瑰", lilac = "丁香", mint = "薄荷"
+    case sage = "鼠尾草", lake = "湖蓝", slate = "灰蓝", kraft = "牛皮纸", snow = "雪白"
     var hex: Int {
         switch self {
         case .lemon: return 0xFFE79B
@@ -28,15 +48,36 @@ enum Tint: String, Codable, CaseIterable {
         case .green: return 0xD9EDB4
         case .violet: return 0xE3D7FF
         case .cream: return 0xFFF0D6
+        case .apricot: return 0xFFD1A0
+        case .coral: return 0xFFAA93
+        case .rose: return 0xF1AFCB
+        case .lilac: return 0xC2B2EC
+        case .mint: return 0xB7EFDA
+        case .sage: return 0xADCBB2
+        case .lake: return 0x88D2D6
+        case .slate: return 0xA7BFD9
+        case .kraft: return 0xDDBA8B
+        case .snow: return 0xFAF9F4
         }
     }
 }
 enum Typeface: String, Codable, CaseIterable {
     case pen = "手写体", system = "系统字体", song = "宋体", kai = "楷体", mono = "等宽字体"
+    case journal = "手札体", brush = "行楷", round = "圆体", doll = "娃娃体"
+    case script = "凌慧体", poster = "雅痞体", stone = "魏碑"
 }
 
 enum Fastener: String, Codable, CaseIterable {
     case tape = "胶带", pin = "图钉", clip = "回形针", none = "无"
+}
+
+enum Ruling: String, Codable, CaseIterable {
+    case plain = "空白", lines = "横线", grid = "方格", dots = "点阵"
+}
+
+enum Watermark: String, Codable, CaseIterable {
+    case leaves = "枝叶", meadow = "小花", stars = "星芒", paws = "爪印"
+    case plaid = "格纹", waves = "海浪", peaks = "远山", post = "邮戳", hearts = "爱心"
 }
 
 struct PaperStyle: Codable, Equatable {
@@ -48,7 +89,9 @@ struct PaperStyle: Codable, Equatable {
     var fastener: Fastener = .tape
     var shadow = true
     var sketch: Sketch?
-    var ruled: Bool?
+    var ruling: Ruling = .plain
+    var watermark: Watermark?
+    var paperScale: PaperScale?
     var tilt: Double {
         switch tint {
         case .lemon, .peach: return -3
@@ -60,7 +103,7 @@ struct PaperStyle: Codable, Equatable {
 
 extension PaperStyle {
     // Existing notes and default styles used a single Boolean for tape.
-    private enum LegacyKey: CodingKey { case tape }
+    private enum LegacyKey: CodingKey { case tape, ruled }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,13 +114,59 @@ extension PaperStyle {
         ink = try values.decode(Int.self, forKey:.ink)
         shadow = try values.decode(Bool.self, forKey:.shadow)
         sketch = try values.decodeIfPresent(Sketch.self, forKey:.sketch)
-        ruled = try values.decodeIfPresent(Bool.self, forKey:.ruled)
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
+        if let pattern = try values.decodeIfPresent(Ruling.self, forKey:.ruling) {
+            ruling = pattern
+        } else {
+            ruling = try legacy.decodeIfPresent(Bool.self, forKey:.ruled) == true ? .lines : .plain
+        }
+        paperScale = try values.decodeIfPresent(PaperScale.self, forKey:.paperScale)?.constrained(for:shape)
+        watermark = try values.decodeIfPresent(Watermark.self, forKey:.watermark)
         if let selection = try values.decodeIfPresent(Fastener.self, forKey:.fastener) {
             fastener = selection
         } else {
-            let legacy = try decoder.container(keyedBy: LegacyKey.self)
             fastener = try legacy.decode(Bool.self, forKey:.tape) ? .tape : .none
         }
+    }
+}
+
+// Store the user's choice separately from the size a particular screen can fit.
+// A missing scale (including legacy files) follows the current screen.
+struct PaperScale: Codable, Equatable {
+    var x: CGFloat
+    var y: CGFloat
+    init(_ x: CGFloat, _ y: CGFloat? = nil) { self.x = x; self.y = y ?? x }
+    static let limits: ClosedRange<CGFloat> = 0.75...2
+    static func automatic(in area: CGSize) -> PaperScale {
+        // Use usable points, not Retina pixels. Keep the original size on mid-sized desktops.
+        let span = min(area.width / 1.55, area.height)
+        let scale = span < 850 ? max(0.85,span / 850) : min(1.35,max(1,span / 1050))
+        return PaperScale((scale * 20).rounded()/20)
+    }
+    func constrained(for shape: SheetShape) -> PaperScale {
+        let w = max(Self.limits.lowerBound,min(Self.limits.upperBound,x))
+        let h = max(Self.limits.lowerBound,min(Self.limits.upperBound,y))
+        return PaperScale(w,shape.freeResize ? h : w)
+    }
+}
+
+extension PaperStyle {
+    var paperSize: CGSize {
+        let scale = paperScale ?? PaperScale(1)
+        return CGSize(width:(shape.size.width * scale.x).rounded(),height:(shape.size.height * scale.y).rounded())
+    }
+    var panelSize: CGSize { CGSize(width:paperSize.width+60,height:paperSize.height+66) }
+    var decorationScale: CGFloat {
+        let scale = paperScale ?? PaperScale(1)
+        return sqrt(min(scale.x,scale.y))
+    }
+    func fitted(to area: CGSize) -> PaperStyle {
+        var result = self
+        let requested = (paperScale ?? .automatic(in:area)).constrained(for:shape)
+        let width = min(requested.x,max(1,area.width-60)/shape.size.width)
+        let height = min(requested.y,max(1,area.height-66)/shape.size.height)
+        result.paperScale = shape.freeResize ? PaperScale(width,height) : PaperScale(min(width,height))
+        return result
     }
 }
 
@@ -117,11 +206,6 @@ struct Note: Identifiable, Codable, Equatable {
         let states = lines.compactMap(\.checked)
         return (states.filter { $0 }.count, states.count)
     }
-    var lane: Lane {
-        let p = progress
-        if p.total == 0 { return manual }
-        return p.done == 0 ? .todo : p.total == p.done ? .done : .active
-    }
     mutating func toggle(_ index: Int) {
         let lines = rows
         guard lines.indices.contains(index), let match = lines[index].firstMatch(of: Line.task) else { return }
@@ -131,14 +215,18 @@ struct Note: Identifiable, Codable, Equatable {
 }
 
 struct Library: Codable, Equatable {
-    var notes: [Note] = []   // Back to front, independently of board lanes.
+    var notes: [Note] = []   // Back to front.
     var defaults = PaperStyle()
-    var openBoard = true
+    var openStyles = true
+    private enum CodingKeys: String, CodingKey {
+        case notes, defaults, shareSpaces
+        case openStyles = "openBoard" // Keep the existing launch preference on disk.
+    }
     var shareSpaces = true
 
     static func examples(in rect: CGRect) -> Library {
         func demo(_ text: String, _ style: PaperStyle, _ x: CGFloat, _ y: CGFloat, _ lane: Lane = .memo) -> Note {
-            let size = style.shape.size
+            let size = style.fitted(to:rect.size).panelSize
             let origin = CGPoint(x: rect.minX + x * (rect.width - size.width),
                                  y: rect.maxY - size.height - y * (rect.height - size.height))
             return Note(text: text, style: style, origin: origin, manual: lane, sample: true)
@@ -146,7 +234,7 @@ struct Library: Codable, Equatable {
         return Library(notes: [
             demo("# 今天要做的事\n- [x] 整理照片\n- [ ] 寄明信片\n- [ ] 下班前去 **花店**", .init(), 0.04, 0.08),
             demo("下班记得取快递！", .init(shape: .strip, tint: .peach, size: 24, fastener:.none), 0.16, 0.37, .todo),
-            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, size: 21, sketch:.bicycle, ruled:true), 0.91, 0.06),
+            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, size: 21, sketch:.bicycle, ruling:.lines), 0.91, 0.06),
             demo("# 早晨清单\n- [x] 浇花\n- [x] 晨跑", .init(tint: .green, size:22), 0.77, 0.66),
             demo("Slow morning", .init(shape: .torn, tint: .cream, size: 25, sketch:.coffee), 0.95, 0.83),
             demo("# 旅行准备\n- [x] 订车票\n- [ ] 收拾行李", .init(tint:.violet, size:21), 0.06, 0.78),

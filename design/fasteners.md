@@ -1,10 +1,8 @@
 # 便利贴固定方式
 
-图钉和回形针用内置 image_gen 生成透明 PNG。纸面遮挡与投影由 SwiftUI 在显示时绘制。
+## 图钉
 
-## [图钉](../Resources/PushPin.png)
-
-Macro commercial photograph of one classic vermilion red glossy plastic office pushpin, isolated cutout on transparent background, square canvas. The thumbtack is already firmly pushed into an invisible vertical board, so ONLY THE RED PLASTIC PART is visible, no metal point at all. The shape is a spool, with a flat circular cap, narrow flared waist and wider flanged round foot. Seen nearly end-on looking down at its top, tilted just enough for a clear 3/4 view, the top cap projects towards the upper left and the wider base is lower right. Real translucent cherry red injection molded plastic with rich ruby edges, natural softbox highlights from upper left. Fill 85% of frame, sharp silhouette, all in focus, no external shadow, no paper, no board, no text, no illustration.
+SwiftUI 绘制哑光圆形钉帽，颜色随纸张变化。略深的下沿和柔和投影表现厚度。保留[旧版图钉](../Resources/PushPin.png)作为设计参考。
 
 ## [回形针](../Resources/PaperClip.png)
 

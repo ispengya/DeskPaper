@@ -13,7 +13,6 @@ enum Stationery {
         let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)!
         return NSImage(cgImage:image, size:.zero)
     }
-    static let pushPin = fastener("PushPin")
     static let paperClip = fastener("PaperClip")
 
     // Sample plain fibres below the printed adhesive band and left of the fold.
@@ -77,6 +76,9 @@ extension Tint {
         case .green: return Color(rgb:0x95BA61)
         case .violet: return Color(rgb:0xAC91DF)
         case .cream: return Color(rgb:0xD7AF76)
+        default:
+            let edge = [16,8,0].reduce(0) { $0 * 256 + ((hex >> $1) & 255) * 3 / 4 }
+            return Color(rgb:edge)
         }
     }
 }
@@ -211,7 +213,7 @@ struct PaperLighting: View {
             ForEach(relief.creases.indices,id: \.self) { index in
                 CreaseLight(crease:relief.creases[index],tint:color)
             }
-            if size.width > 0, size.height > 0, shape.kind != .circle, let corner = curl.corner {
+            if size.width > 0, size.height > 0, shape.kind.curls, let corner = curl.corner {
                 let bend = PaperBend(curl:curl,size:size)
                 let top = corner == .upper
                 let lift = shape.elevations(in:size).near

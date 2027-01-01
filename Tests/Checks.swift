@@ -6,18 +6,17 @@ import SwiftUI
         defer { try? FileManager.default.removeItem(at:tmp) }
         let file = LibraryFile(url:tmp.appendingPathComponent("test.json"))
         var note = Note(text:"# 测试 🎨\r\n\r\n  * [X] 第一项\r\n- [ ] 花店 **玫瑰**\r\n- 普通列表\r\n1. 有序列表")
-        precondition(note.lane == .active && note.progress == (1,2))
+        precondition(note.progress == (1,2))
         note.toggle(3)
-        precondition(note.lane == .done && note.text.contains("\r\n- [x] 花店 **玫瑰**\r\n"))
+        precondition(note.progress == (2,2) && note.text.contains("\r\n- [x] 花店 **玫瑰**\r\n"))
         note.toggle(2)
         note.toggle(3)
-        precondition(note.lane == .todo && note.lines[0].heading == 1 && note.lines.last?.bullet == "1.")
+        precondition(note.progress == (0,2) && note.lines[0].heading == 1 && note.lines.last?.bullet == "1.")
         note.toggle(7)
         note.toggle(0)
         note.text = "纯文本 [x]"
-        note.manual = .memo
-        precondition(note.lane == .memo)
-        print("PASS Markdown, Unicode, CRLF, lanes")
+        precondition(note.progress == (0,0))
+        print("PASS Markdown, Unicode, CRLF, checklists")
         func paperID(_ prefix: String) -> UUID {
             UUID(uuidString:prefix + "-4000-8000-000000000000")!
         }
@@ -78,9 +77,65 @@ import SwiftUI
             precondition(decoded == style)
         }
         print("PASS legacy tape settings and fastener roundtrip")
+        let presets = PresetShelf.presets
+        precondition(PresetShelf.pageCount == 3 && presets.count == 18)
+        precondition(Set(presets.map(\.0)).count == presets.count)
+        precondition(Set(presets.map { $0.1.shape }) == Set(SheetShape.allCases))
+        precondition(Set(presets.map { $0.1.tint }) == Set(Tint.allCases))
+        precondition(Set(presets.map { $0.1.face }) == Set(Typeface.allCases))
+        let pages = (0..<PresetShelf.pageCount).map { PresetShelf.presets(on:$0) }
+        precondition(pages.flatMap { $0.map(\.0) } == presets.map(\.0))
+        for (index,group) in pages.enumerated() {
+            precondition(group.count == 6)
+            for (_,style) in group {
+                let saved = try JSONDecoder().decode(PaperStyle.self,from:JSONEncoder().encode(style))
+                precondition(saved == style && PresetShelf.pageIndex(for:saved) == index)
+                precondition(presets.filter { $0.1 == style }.count == 1)
+            }
+        }
+        precondition(PresetShelf.pageIndex(for:PaperStyle(shadow:false)) == 0)
+        print("PASS inspiration preset coverage, pagination and saved style lookup")
+        let smallArea = CGSize(width:1024,height:672), largeArea = CGSize(width:2560,height:1380)
+        let autoStyle = PaperStyle()
+        precondition(autoStyle.fitted(to:smallArea).paperSize.width < autoStyle.paperSize.width)
+        precondition(autoStyle.fitted(to:largeArea).paperSize.width > autoStyle.paperSize.width)
+        for shape in SheetShape.allCases {
+            for factor in [0.75,1.0,1.5,2.0] {
+                let style = PaperStyle(shape:shape,size:22,sketch:.camera,paperScale:PaperScale(factor))
+                let fitted = style.fitted(to:smallArea)
+                precondition(fitted.panelSize.height <= smallArea.height && fitted.panelSize.width <= smallArea.width)
+                precondition(style.fitted(to:largeArea) == style && fitted.size == style.size)
+                let restoredStyle = try JSONDecoder().decode(PaperStyle.self,from:JSONEncoder().encode(style))
+                precondition(restoredStyle == style)
+                for curl in [upper,lower,plain,large] {
+                    for editing in [false,true] {
+                        let metrics = PaperLayout(style,curl:curl,editing:editing)
+                        let text = CGRect(x:metrics.insets.leading,y:metrics.insets.top,width:metrics.viewport.width,height:metrics.viewport.height)
+                        precondition(text.width > 90 && text.height > 35 && !text.intersects(metrics.drawing))
+                        let path = PaperEdge(kind:shape,curl:curl).path(in:CGRect(origin:.zero,size:style.paperSize))
+                        precondition(path.contains(CGPoint(x:metrics.drawing.midX,y:metrics.drawing.midY)))
+                    }
+                }
+            }
+            let area = CGRect(x:-1400,y:100,width:1400,height:960)
+            let frame = CGRect(origin:CGPoint(x:-900,y:380),size:PaperStyle(shape:shape).panelSize)
+            for corner in ResizeCorner.allCases {
+                for amount:CGFloat in [-900,90,900] {
+                    let delta = CGSize(width:corner.left ? -amount : amount,height:corner.top ? amount/2 : -amount/2)
+                    let result = corner.resized(frame,shape:shape,delta:delta,in:area)
+                    let new = CGRect(origin:result.origin,size:PaperStyle(shape:shape,paperScale:result.scale).panelSize)
+                    precondition(area.contains(new))
+                    precondition(corner.left ? new.maxX == frame.maxX : new.minX == frame.minX)
+                    precondition(corner.top ? new.minY == frame.minY : new.maxY == frame.maxY)
+                    if !shape.freeResize { precondition(result.scale.x == result.scale.y) }
+                    if amount == 90 && shape.freeResize { precondition(new.width == frame.width+90 && new.height == frame.height+45) }
+                }
+            }
+        }
+        print("PASS screen fit, fixed type size, four corner anchors and aspect ratios")
         _ = NSApplication.shared
         let store = try Workspace(file:file)
-        // Cover all four corners and bare edges in the same board snapshot each run.
+        // Cover all four corners and bare edges in the same sample set each run.
         let papers = ["03ECE987-D9D1", "071C5321-E0FE", "01348BAE-8656", "0605CF43-CB07",
                       "02DFC23D-A8D7", "042A4748-A914", "07ED81A3-764B"]
         for (index,prefix) in papers.enumerated() {
@@ -89,6 +144,8 @@ import SwiftUI
             bytes.10 = index == 0 ? 0 : UInt8(index + 1)
             bytes.11 = 210
             store.library.notes[index].id = UUID(uuid:bytes)
+            // Fixed mouse-event coordinates below are in the original paper geometry.
+            store.library.notes[index].style.paperScale = PaperScale(1)
         }
         let original = store.library
         precondition(original.notes[0].curl.wrinkle > 0)
@@ -96,7 +153,7 @@ import SwiftUI
         let id = original.notes[0].id
         store.library.notes.forEach(store.install)
         let main = NSWindow(contentRect:NSRect(x:0,y:0,width:1130,height:671),styleMask:[.titled,.closable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
-        NSApp.applicationIconImage = NSImage(contentsOfFile:"design/icon/DeskPaper-D-Joined.icns")
+        NSApp.applicationIconImage = NSImage(contentsOfFile:"design/icon/DeskPaper-Tulip.icns")
         main.titlebarAppearsTransparent = true
         main.titleVisibility = .hidden
         main.isReleasedWhenClosed = false
@@ -262,48 +319,80 @@ import SwiftUI
         store.change(id) { $0.text = String(repeating:"自动换行的段落", count:30) }
         wait()
         checkScrolling()
+        store.change(id) { $0.style.sketch = .cat; $0.style.watermark = .paws; $0.style.ruling = .grid }
+        wait()
+        checkScrolling()
+        let decoratedScroll = paperScroller(in:surface)!.superview as! NSScrollView
+        let layout = PaperLayout(store.note(id)!.style,curl:store.note(id)!.curl)
+        precondition(abs(decoratedScroll.frame.height - layout.viewport.height) < 1)
+        try render(panel,"decorated-long")
         store.library = original
         print("PASS native scrolling in long notes and editors")
         precondition(main.contentView == nil)
         store.show()
         precondition(main.contentView != nil)
-        try render(main,"board")
-        store.show(1)
         try render(main,"styles")
         precondition(FontSizeControl.parsed(" 23 ") == 23 && FontSizeControl.parsed("25.7") == 26)
         precondition(FontSizeControl.parsed("9") == 13 && FontSizeControl.parsed("99") == 32)
         precondition(FontSizeControl.parsed("nan") == nil && FontSizeControl.parsed("") == nil)
-        func menus(_ view:NSView) -> [NSPopUpButton] {
-            if let popup = view as? NSPopUpButton { return [popup] }
-            return view.subviews.flatMap { menus($0) }
+        let oldLines = """
+        {"shape":"方形","tint":"淡紫","face":"手写体","size":23,"ink":123,"fastener":"无","shadow":true,"ruled":true,"sketch":"自行车"}
+        """
+        let old = try JSONDecoder().decode(PaperStyle.self,from:Data(oldLines.utf8))
+        precondition(old.ruling == .lines && old.watermark == nil && old.sketch == .bicycle)
+        for (i,sketch) in Sketch.allCases.enumerated() {
+            let style = PaperStyle(shape:SheetShape.allCases[i % SheetShape.allCases.count],
+                                   tint:Tint.allCases[i % Tint.allCases.count],face:Typeface.allCases[i % Typeface.allCases.count],
+                                   sketch:sketch,ruling:Ruling.allCases[i % Ruling.allCases.count],
+                                   watermark:Watermark.allCases[i % Watermark.allCases.count])
+            let decoded = try JSONDecoder().decode(PaperStyle.self,from:JSONEncoder().encode(style))
+            precondition(decoded == style)
         }
-        let popups = menus(main.contentView!)
-        let font = popups.first { $0.itemTitles.contains("手写体 · 翩翩体") }!
-        let drawing = popups.first { $0.itemTitles.contains("自行车") }!
-        let menu = font.menu!
-        let fieldWidth = font.frame.width
-        menu.delegate?.menuWillOpen?(menu)
-        wait()
-        precondition(abs(font.frame.width - fieldWidth) < 1)
-        precondition(menu.items.allSatisfy { $0.attributedTitle?.string.contains("周五") == true })
-        menu.delegate?.menuDidClose?(menu)
-        precondition(font.title == "手写体 · 翩翩体")
-        func select(_ button:NSPopUpButton,_ title:String) {
-            button.selectItem(withTitle:title)
-            precondition(button.sendAction(button.action,to:button.target))
+        print("PASS legacy ruled paper and new paper, ink, drawing and watermark roundtrip")
+        for shape in SheetShape.allCases {
+            let size = shape.size, bounds = CGRect(origin:.zero,size:size)
+            for sketch in Sketch.allCases {
+                let style = PaperStyle(shape:shape,sketch:sketch)
+                for curl in [upper, lower, plain, large] {
+                    let layout = PaperLayout(style,curl:curl)
+                    let edge = PaperEdge(kind:shape,curl:curl).path(in:bounds)
+                    precondition(bounds.insetBy(dx:-0.01,dy:-0.01).contains(edge.boundingRect))
+                    precondition(edge.contains(CGPoint(x:layout.drawing.midX,y:layout.drawing.midY)))
+                    for editing in [false,true] {
+                        let metrics = PaperLayout(style,curl:curl,editing:editing)
+                        let text = CGRect(x:metrics.insets.leading,y:metrics.insets.top,width:metrics.viewport.width,height:metrics.viewport.height)
+                        precondition(text.width > 120 && text.height >= 60 && !text.intersects(layout.drawing))
+                    }
+                }
+            }
         }
-        select(font,"楷体")
-        select(drawing,"自行车")
-        precondition(store.library.defaults.face == .kai && store.library.defaults.sketch == .bicycle)
-        select(drawing,"无")
-        precondition(store.library.defaults.sketch == nil)
-        store.show(1,for:id)
+        print("PASS fixed artwork clear of text and editor across all shapes")
+        let defaults = Inspector(store:store)
+        defaults.style.face.wrappedValue = .brush
+        defaults.style.watermark.wrappedValue = .stars
+        defaults.style.sketch.wrappedValue = .cat
+        precondition(store.library.defaults.face == .brush && store.library.defaults.sketch == .cat)
+        store.show(for:id)
         wait()
-        let current = menus(main.contentView!).first { $0.itemTitles.contains("楷体") }!
-        select(current,"宋体")
-        precondition(store.note(id)?.style.face == .song && store.library.defaults.face == .kai)
+        store.showSettings()
+        precondition(store.settingsVisible && store.styling == id)
+        store.settingsVisible = false
+        precondition(store.styling == id)
+        let current = Inspector(store:store)
+        current.style.face.wrappedValue = .song
+        current.style.sketch.wrappedValue = .dog
+        current.style.ruling.wrappedValue = .dots
+        current.style.watermark.wrappedValue = .paws
+        precondition(store.note(id)?.style.face == .song && store.library.defaults.face == .brush)
+        precondition(store.note(id)?.style.watermark == .paws && store.library.defaults.watermark == .stars)
+        precondition(store.note(id)?.text == original.notes[0].text)
+        current.style.sketch.wrappedValue = nil
+        precondition(store.note(id)?.style.sketch == nil && store.note(id)?.style.watermark == .paws)
+        current.style.watermark.wrappedValue = nil
+        precondition(store.note(id)?.style.watermark == nil && store.note(id)?.style.ruling == .dots)
         store.library = original
-        store.show(1)
+        store.show()
+        precondition(store.styling == nil && !store.settingsVisible)
         for size in [23.0,24.0] {
             var sample = original.notes[0]
             sample.style = PaperStyle(tint:.violet,size:size,ink:0x3D304E,fastener:.none,sketch:.bicycle)
@@ -312,21 +401,22 @@ import SwiftUI
             let body = MarkdownBody(note:sample,paperCurl:curl) { _ in }
                 .padding(.horizontal,6).fixedSize(horizontal:false,vertical:true)
             let measurement = ImageRenderer(content:body)
-            measurement.proposedSize = ProposedViewSize(width:sample.style.shape.size.width-28,height:nil)
+            let layout = PaperLayout(sample.style,curl:curl)
+            measurement.proposedSize = ProposedViewSize(width:layout.viewport.width,height:nil)
             var height: CGFloat = 0
             measurement.render { size, _ in height = size.height }
-            precondition(height > 0 && height <= sample.style.shape.size.height-58-curl.bottomInset)
+            precondition(height > 0 && height <= layout.viewport.height)
         }
-        print("PASS style menus, default and single-note isolation, font sizes and drawing fit")
+        print("PASS style bindings, default and single-note isolation, font sizes and drawing fit")
         try render(store.panels[id]!,"sticky")
         for (i, shape) in SheetShape.allCases.enumerated() {
             store.library.defaults.shape = shape
-            store.library.defaults.tint = Tint.allCases[i]
+            store.library.defaults.tint = Tint.allCases[i % Tint.allCases.count]
             try render(main,"shape-"+String(i))
         }
         store.library.defaults = original.defaults
         store.change(id) { $0.toggle(2); $0.toggle(3) }
-        precondition(store.note(id)?.lane == .done && store.note(id)?.origin == original.notes[0].origin)
+        precondition(store.note(id)!.progress == (3,3) && store.note(id)?.origin == original.notes[0].origin)
         // The pointer can cross the top edge before the panel catches up.
         // Exercise AppKit's mouse-down target through release and a second drag.
         let grip = CGPoint(x:172,y:314)
@@ -352,14 +442,47 @@ import SwiftUI
         store.change(id) { $0.style.fastener = original.notes[0].style.fastener }
         precondition(store.library.notes.last?.id == id && store.library.notes.first?.origin == original.notes[1].origin)
         print("PASS fastener drags across panel edges, independent positions and stacking")
+        let unscaled = store.library
+        let beforeResize = store.note(id)!
+        let area = store.screen(at:panel.frame.origin)
+        store.change(id) { note in
+            note.origin = CGPoint(x:area.midX-172,y:area.midY-175)
+            note.style.paperScale = PaperScale(1)
+        }
+        hover(.mouseEntered)
+        let startFrame = panel.frame
+        let corner = ResizeCorner.bottomRight.point(in:startFrame.size)
+        let destination = CGPoint(x:corner.x+86,y:corner.y-46)
+        dragEvent(.leftMouseDown,at:corner)
+        dragEvent(.leftMouseDragged,at:destination)
+        dragEvent(.leftMouseUp,at:ResizeCorner.bottomRight.point(in:panel.frame.size))
+        wait()
+        precondition(panel.frame.width == startFrame.width+86 && panel.frame.height == startFrame.height+46)
+        precondition(startFrame.maxY == panel.frame.maxY && panel.frame.minX == startFrame.minX)
+        precondition(store.note(id)?.text == beforeResize.text && store.editing == nil)
+        precondition(store.note(second) == unscaled.notes.first { $0.id == second })
+        try render(panel,"resized")
+        precondition(store.flush())
+        let resizedLibrary = try file.read()
+        precondition(resizedLibrary == store.library)
+        store.library.defaults.paperScale = PaperScale(1.25)
+        store.restoreSize(id)
+        precondition(store.note(id)?.style.paperScale == PaperScale(1.25))
+        store.library.defaults.paperScale = nil
+        store.restoreSize(id)
+        precondition(store.note(id)?.style.paperScale == nil)
+        hover(.mouseExited)
+        store.library = unscaled
+        print("PASS desktop resize events, persistence, isolation and reset")
         store.remove([id])
         precondition(store.note(id) == nil && store.panels.count == 6)
         store.undoRemoval()
-        precondition(store.note(id)?.lane == .done && store.panels.count == 7)
+        precondition(store.note(id)!.progress == (3,3) && store.panels.count == 7)
         store.toggleVisibility()
         precondition(store.panels.values.allSatisfy { !$0.isVisible })
         store.library.defaults.fastener = .pin
         store.library.defaults.shape = .circle
+        store.library.defaults.paperScale = PaperScale(1)
         store.create(at:CGPoint(x:270,y:560))
         let fresh = store.editing!
         let window = store.panels[fresh]!
