@@ -16,6 +16,7 @@ struct Inspector: View {
     var body: some View {
         let s = style.wrappedValue
         let example = s.shape == .strip ? "下班记得取快递！" : (s.shape == .circle ? "喝水！" : exampleText)
+        let curl = target?.curl ?? PaperCurl(corner:s.shape == .circle ? nil : .lower)
         let sample = target ?? Note(text:example,style:s)
         let inset:CGFloat = s.shape == .circle ? 45 : 20
         GeometryReader { area in
@@ -32,15 +33,16 @@ struct Inspector: View {
                     }
                 }.fill(.secondary.opacity(0.22))
                 ScrollView {
-                    MarkdownBody(note: sample) { row in
+                    MarkdownBody(note:sample,paperCurl:curl) { row in
                         if let id = target?.id { store.change(id){ $0.toggle(row) } }
                         else { var copy = sample; copy.toggle(row); exampleText = copy.text }
                     }.background(PreviewScroller())
                 }.scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor((s.shape == .strip || s.shape == .circle) && sample.lines.count == 1 ? .center:.top)
-                .padding(.horizontal,inset).padding(.top,max(inset+8,37)).padding(.bottom,inset)
+                .padding(.horizontal,inset).padding(.top,max(inset+8,37)+curl.topInset).padding(.bottom,inset+curl.bottomInset)
                 .frame(width:s.shape.size.width,height:s.shape.size.height)
-                .background(Paper(style:s,curl:target?.curl ?? .right(1))).environment(\.colorScheme,.light)
+                .background(Paper(style:s,curl:curl)).environment(\.colorScheme,.light)
+                .coordinateSpace(.named(PaperRelief.space))
                 .scaleEffect(scale).rotationEffect(.degrees(s.tilt)).offset(y:9)
             }.overlay(alignment:.topLeading) {
                 Text(target == nil ? "实时预览" : "实时预览 · 当前便签").font(.system(size:16,weight:.medium)).foregroundStyle(.secondary).padding(24)
@@ -56,7 +58,6 @@ struct Inspector: View {
                                 VStack(spacing:7) {
                                     Paper(style:small,compact:true)
                                         .frame(width:kind == .strip ? 75:62,height:kind == .strip ? 39:62)
-                                        .background(PaperEdge(kind:kind).fill(.black.opacity(0.09)).offset(y:2))
                                         .frame(width:84,height:80)
                                         .overlay(RoundedRectangle(cornerRadius:11).stroke(s.shape == kind ? Color.blue : .clear,lineWidth:2))
                                     Text(kind.rawValue).font(.system(size:15))
@@ -68,7 +69,7 @@ struct Inspector: View {
                     HStack(spacing:0) {
                         ForEach(Tint.allCases,id:\.self) { tint in
                             Button { style.tint.wrappedValue = tint } label: {
-                                Image(nsImage:Stationery.sheet(tint).flat).resizable().scaledToFill().scaleEffect(1.3)
+                                Image(nsImage:Stationery.sheet(tint)).resizable().scaledToFill().scaleEffect(1.3)
                                     .frame(width:47,height:47).clipShape(Circle())
                                     .overlay(Circle().stroke(.black.opacity(0.07)))
                                     .padding(3).overlay(Circle().stroke(s.tint == tint ? Color.blue : .clear,lineWidth:2))
@@ -149,10 +150,9 @@ private struct FastenerPicker: View {
                 ForEach(Fastener.allCases, id: \.self) { kind in
                     Button { selection = kind } label: {
                         VStack(spacing:5) {
-                            PaperTexture(tint:tint, curl:.flat)
+                            PaperTexture(tint:tint)
                                 .clipShape(RoundedRectangle(cornerRadius:3))
                                 .frame(width:58, height:29)
-                                .shadow(color:.black.opacity(0.13), radius:1, y:1)
                                 .overlay(alignment:.top) {
                                     PaperFastener(kind:kind, compact:true, thumbnail:true)
                                 }

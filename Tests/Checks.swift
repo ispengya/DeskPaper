@@ -18,12 +18,53 @@ import SwiftUI
         note.manual = .memo
         precondition(note.lane == .memo)
         print("PASS Markdown, Unicode, CRLF, lanes")
-        func curl(_ prefix: String) -> PaperCurl {
-            Note(id:UUID(uuidString:prefix + "0000-0000-4000-8000-000000000000")!).curl
+        func paperID(_ prefix: String) -> UUID {
+            UUID(uuidString:prefix + "-4000-8000-000000000000")!
         }
-        precondition(curl("0200") == .flat && curl("0000") == .left(0.40) && curl("0400") == .right(0.40))
-        precondition(curl("04FF").extent(in:SheetShape.square.size).width > curl("0400").extent(in:SheetShape.square.size).width)
-        print("PASS flat sheets, mirrored and variable curls")
+        let upper = Note(id:paperID("00FF0000-0000")).curl
+        let lower = Note(id:paperID("0300FFFF-FFFF")).curl
+        let plain = Note(id:paperID("06000000-0000")).curl
+        precondition(upper.corner == .upper && !upper.left && lower.corner == .lower && lower.left)
+        precondition(plain.corner == nil && plain.extent(in:SheetShape.square.size) == .zero)
+        let large = Note(id:paperID("00FFFF00-0000")).curl
+        precondition(large.extent(in:SheetShape.square.size).width > upper.extent(in:SheetShape.square.size).width)
+        precondition(Note(id:paperID("0300FFFF-FFFF"), style:PaperStyle(shape:.circle)).curl.corner == nil)
+        let shallow = PaperBend(curl:upper,size:SheetShape.square.size)
+        let turned = PaperBend(curl:lower,size:SheetShape.square.size)
+        precondition(shallow.reverse.isEmpty && !turned.reverse.isEmpty)
+        for bend in [shallow,turned] {
+            precondition(bend.edge(1,horizontal:true) == bend.edge(1,horizontal:false))
+            precondition(bend.edge(0,horizontal:true) == CGPoint(x:bend.span.width,y:0))
+            precondition(bend.edge(0,horizontal:false) == CGPoint(x:0,y:bend.span.height))
+        }
+        let tip = turned.axisPoint(1), ridge = turned.axisPoint(turned.tangent)
+        precondition(tip.x > ridge.x && tip.y > ridge.y)
+        for kind in [SheetShape.square, .strip, .torn] {
+            let rect = CGRect(origin:CGPoint(x:12,y:16),size:kind.size)
+            for curl in [upper,lower,plain,large] {
+                let path = PaperEdge(kind:kind,curl:curl).path(in:rect)
+                precondition(rect.insetBy(dx:-0.01,dy:-0.01).contains(path.boundingRect))
+                precondition(path.contains(CGPoint(x:rect.midX,y:rect.minY+1)))
+                precondition(path.contains(CGPoint(x:rect.midX,y:rect.midY)))
+                if kind == .torn { precondition(!path.contains(CGPoint(x:rect.midX,y:rect.maxY-1))) }
+            }
+        }
+        print("PASS variable paper edges and upper and lower curls")
+        let page = SheetShape.square.size
+        let flat = PaperRelief(curl:PaperCurl(),size:page)
+        let relief = PaperRelief(curl:PaperCurl(wrinkle:1),size:page)
+        let crease = relief.creases[0]
+        let ridgePoint = CGPoint(x:(crease.start.x + crease.end.x)/2,y:(crease.start.y + crease.end.y)/2)
+        precondition(flat.offset(at:ridgePoint) == .zero && relief.offset(at:.zero) == .zero)
+        let glyph = CGRect(x:20,y:10,width:16,height:18)
+        let center = CGPoint(x:glyph.midX,y:glyph.midY)
+        let offset = relief.offset(at:ridgePoint)
+        let origin = CGPoint(x:ridgePoint.x-center.x,y:ridgePoint.y-center.y)
+        let ink = relief.transform(for:glyph,origin:origin)
+        precondition(offset.height < -0.5 && offset.height >= -1.8)
+        precondition(abs(center.applying(ink).y-center.y-offset.height) < 0.001)
+        precondition(abs(ink.b) <= 0.055 && flat.transform(for:glyph,origin:origin).isIdentity)
+        print("PASS ink follows the local ridge and stays level on flat paper")
         for tape in [true, false] {
             let legacy = """
             {"shape":"圆形","tint":"浅绿","face":"手写体","size":15,"ink":123,"tape":\(tape),"shadow":false}
@@ -39,7 +80,18 @@ import SwiftUI
         print("PASS legacy tape settings and fastener roundtrip")
         _ = NSApplication.shared
         let store = try Workspace(file:file)
+        // Cover all four corners and bare edges in the same board snapshot each run.
+        let papers = ["03ECE987-D9D1", "071C5321-E0FE", "01348BAE-8656", "0605CF43-CB07",
+                      "02DFC23D-A8D7", "042A4748-A914", "07ED81A3-764B"]
+        for (index,prefix) in papers.enumerated() {
+            var bytes = paperID(prefix).uuid
+            // Exercise hover, scrolling, editing and checkbox hit tests on wrinkled paper.
+            bytes.10 = index == 0 ? 0 : UInt8(index + 1)
+            bytes.11 = 210
+            store.library.notes[index].id = UUID(uuid:bytes)
+        }
         let original = store.library
+        precondition(original.notes[0].curl.wrinkle > 0)
         precondition(original.notes.count == 7)
         let id = original.notes[0].id
         store.library.notes.forEach(store.install)

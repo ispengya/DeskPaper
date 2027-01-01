@@ -37,6 +37,7 @@ struct BoardCard: View {
     @ViewState private var hover = false
     var body: some View {
         let progress = note.progress
+        let curl = note.curl
         var card = note.style
         card.shape = note.style.shape == .torn ? .torn : .square
         return VStack(alignment:.leading,spacing:11) {
@@ -53,9 +54,12 @@ struct BoardCard: View {
 
             }
         }
-        .padding(.horizontal,20).padding(.top,card.fastener == .none ? 22 : 24).padding(.bottom,20)
+        .padding(.horizontal,20)
+        .padding(.top,(card.fastener == .none ? 22 : 24) + (curl.corner == .upper ? curl.clearance : 0))
+        .padding(.bottom,20 + curl.bottomInset)
         .frame(minHeight:100)
-        .background(Paper(style:card,curl:note.curl,compact:true))
+        .background(Paper(style:card,curl:curl,compact:true))
+        .coordinateSpace(.named(PaperRelief.space))
         .contentShape(Rectangle())
         .onTapGesture { store.edit(note.id) }
         .overlay(alignment:.topTrailing) {

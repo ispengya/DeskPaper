@@ -322,7 +322,7 @@ private final class NoteSurface: NSView {
         // Measure with the same width and padding as the viewport, including line wraps.
         let round = note.style.shape == .circle
         let size = note.style.shape.size
-        let available = size.height - (round ? 106 : 58)
+        let available = size.height - (round ? 106 : 58) - note.curl.topInset - note.curl.bottomInset
         let body = MarkdownBody(note:note) { _ in }
             .padding(.horizontal,6).fixedSize(horizontal:false,vertical:true)
             .environment(\.colorScheme,.light)
@@ -403,8 +403,9 @@ private struct RestingNote: View {
                     .frame(width:viewport.size.width,height:viewport.size.height,alignment:center ? .center:.top)
                     .clipped()
             }
-                .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37).padding(.bottom,round ? 53 : 21)
+                .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37 + note.curl.topInset).padding(.bottom,round ? 53 : 21 + note.curl.bottomInset)
         }
+        .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(note.style.tilt))
         .padding(.horizontal,30).padding(.vertical,33)
         .environment(\.colorScheme,.light)
@@ -538,7 +539,7 @@ struct DesktopNote: View {
                     .foregroundStyle(Color(rgb:n.style.ink)).focused($focused)
                     .onAppear { DispatchQueue.main.async { if store.editing == id { focused = true } } }
                     .onExitCommand { store.finish() }
-                    .padding(.horizontal,round ? 44 : 14).padding(.top,round ? 48 : 34).padding(.bottom,round ? 48 : 18)
+                    .padding(.horizontal,round ? 44 : 14).padding(.top,round ? 48 : 34 + n.curl.topInset).padding(.bottom,round ? 48 : 18 + n.curl.bottomInset)
             } else {
                 ScrollView {
                     MarkdownBody(note:n, desktop:true) { index in store.change(id) { $0.toggle(index) } }
@@ -546,7 +547,7 @@ struct DesktopNote: View {
                 }.scrollBounceBehavior(.basedOnSize)
                     .defaultScrollAnchor((round || n.style.shape == .strip) && n.lines.count == 1 ? .center:.top)
                     .contentShape(Rectangle()).onTapGesture { store.edit(id) }
-                    .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37).padding(.bottom,round ? 53 : 21)
+                    .padding(.horizontal,round ? 38 : 14).padding(.top,round ? 53 : 37 + n.curl.topInset).padding(.bottom,round ? 53 : 21 + n.curl.bottomInset)
             }
         }
         .overlay(alignment:.top) {
@@ -561,6 +562,7 @@ struct DesktopNote: View {
                 }.padding(.horizontal,round ? 52 : 6).padding(.top,round ? 19 : 5)
             }
         }
+        .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
         .padding(.horizontal,30).padding(.vertical,33)
         .contextMenu { NoteActions(store:store,note:n) }
