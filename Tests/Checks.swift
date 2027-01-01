@@ -270,6 +270,54 @@ import SwiftUI
         try render(main,"board")
         store.show(1)
         try render(main,"styles")
+        precondition(FontSizeControl.parsed(" 23 ") == 23 && FontSizeControl.parsed("25.7") == 26)
+        precondition(FontSizeControl.parsed("9") == 13 && FontSizeControl.parsed("99") == 32)
+        precondition(FontSizeControl.parsed("nan") == nil && FontSizeControl.parsed("") == nil)
+        func menus(_ view:NSView) -> [NSPopUpButton] {
+            if let popup = view as? NSPopUpButton { return [popup] }
+            return view.subviews.flatMap { menus($0) }
+        }
+        let popups = menus(main.contentView!)
+        let font = popups.first { $0.itemTitles.contains("手写体 · 翩翩体") }!
+        let drawing = popups.first { $0.itemTitles.contains("自行车") }!
+        let menu = font.menu!
+        let fieldWidth = font.frame.width
+        menu.delegate?.menuWillOpen?(menu)
+        wait()
+        precondition(abs(font.frame.width - fieldWidth) < 1)
+        precondition(menu.items.allSatisfy { $0.attributedTitle?.string.contains("周五") == true })
+        menu.delegate?.menuDidClose?(menu)
+        precondition(font.title == "手写体 · 翩翩体")
+        func select(_ button:NSPopUpButton,_ title:String) {
+            button.selectItem(withTitle:title)
+            precondition(button.sendAction(button.action,to:button.target))
+        }
+        select(font,"楷体")
+        select(drawing,"自行车")
+        precondition(store.library.defaults.face == .kai && store.library.defaults.sketch == .bicycle)
+        select(drawing,"无")
+        precondition(store.library.defaults.sketch == nil)
+        store.show(1,for:id)
+        wait()
+        let current = menus(main.contentView!).first { $0.itemTitles.contains("楷体") }!
+        select(current,"宋体")
+        precondition(store.note(id)?.style.face == .song && store.library.defaults.face == .kai)
+        store.library = original
+        store.show(1)
+        for size in [23.0,24.0] {
+            var sample = original.notes[0]
+            sample.style = PaperStyle(tint:.violet,size:size,ink:0x3D304E,fastener:.none,sketch:.bicycle)
+            sample.text = "# 今天要做的事\n- [x] 整理照片\n- [ ] 寄明信片\n- [ ] 去花店"
+            let curl = PaperCurl()
+            let body = MarkdownBody(note:sample,paperCurl:curl) { _ in }
+                .padding(.horizontal,6).fixedSize(horizontal:false,vertical:true)
+            let measurement = ImageRenderer(content:body)
+            measurement.proposedSize = ProposedViewSize(width:sample.style.shape.size.width-28,height:nil)
+            var height: CGFloat = 0
+            measurement.render { size, _ in height = size.height }
+            precondition(height > 0 && height <= sample.style.shape.size.height-58-curl.bottomInset)
+        }
+        print("PASS style menus, default and single-note isolation, font sizes and drawing fit")
         try render(store.panels[id]!,"sticky")
         for (i, shape) in SheetShape.allCases.enumerated() {
             store.library.defaults.shape = shape

@@ -6,15 +6,22 @@ extension Color {
     }
 }
 
-extension PaperStyle {
-    func font(_ points: CGFloat) -> Font {
-        switch face {
-        case .pen: return .custom("HanziPenSC-W3", size: points)
-        case .kai: return .custom("STKaitiSC-Regular", size: points)
-        case .song: return .custom("STSongti-SC-Regular", size: points)
-        case .mono: return .system(size: points, design: .monospaced)
-        case .system: return .system(size: points)
+extension Typeface {
+    private var postScriptName: String? {
+        switch self {
+        case .pen: return "HanziPenSC-W3"
+        case .kai: return "STKaitiSC-Regular"
+        case .song: return "STSongti-SC-Regular"
+        case .system, .mono: return nil
         }
+    }
+    var sampleFont: NSFont {
+        if let postScriptName, let font = NSFont(name:postScriptName,size:17) { return font }
+        return self == .mono ? .monospacedSystemFont(ofSize:17,weight:.regular) : .systemFont(ofSize:17)
+    }
+    func font(_ points: CGFloat) -> Font {
+        if let postScriptName { return .custom(postScriptName,size:points) }
+        return .system(size:points,design:self == .mono ? .monospaced : .default)
     }
 }
 
@@ -320,13 +327,19 @@ struct MarkdownBody: View {
         let points = compact ? min(22, style.size * 0.88) : style.size
         let centered = style.sketch == .coffee || (!compact && (style.shape == .circle || style.shape == .strip) && note.lines.count == 1)
         let manualDone = note.manual == .done && note.progress.total == 0
-        VStack(alignment: .leading, spacing: compact ? 7 : 11) {
+        // Reserve room for the drawing on short sheets and four-line checklists.
+        let decorated = style.sketch != nil && !compact
+        let shortSheet = style.shape == .strip || style.shape == .circle
+        let smallDrawing = shortSheet || note.lines.count >= 4
+        let drawingHeight: CGFloat = compact ? 63 : (smallDrawing ? 42 : 54)
+        let coffeeHeight: CGFloat = compact ? 108 : (smallDrawing ? 42 : 98)
+        VStack(alignment: .leading, spacing: compact ? 7 : (decorated ? 6 : 11)) {
             if style.sketch == .coffee {
-                InkSketch(kind:.coffee).frame(width:compact ? 144:170,height:compact ? 108:128)
+                InkSketch(kind:.coffee).frame(width:coffeeHeight * 4/3,height:coffeeHeight)
                     .paperInk(curl)
-                    .frame(maxWidth:.infinity).padding(.top,5)
+                    .frame(maxWidth:.infinity).padding(.top,compact ? 5 : 0)
             }
-            if note.text.isEmpty { Text("点此开始书写…").opacity(0.52).font(style.font(points)).paperInk(curl,text:true) }
+            if note.text.isEmpty { Text("点此开始书写…").opacity(0.52).font(style.face.font(points)).paperInk(curl,text:true) }
             else {
                 ForEach(note.lines) { line in
                     HStack(alignment: .top, spacing: compact ? 10 : 13) {
@@ -347,7 +360,7 @@ struct MarkdownBody: View {
                         } else if let bullet = line.bullet { Text(bullet).paperInk(curl) }
                         let attributed = try? AttributedString(markdown: line.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
                         Text(attributed ?? AttributedString(line.body))
-                            .font(style.sketch == .coffee ? .custom("BradleyHandITCTT-Bold",size:points*1.05) : style.font(line.heading == 0 ? points : points * (line.heading == 1 ? 1.18 : 1.10)))
+                            .font(compact && style.sketch == .coffee ? .custom("BradleyHandITCTT-Bold",size:points*1.05) : style.face.font(line.heading == 0 ? points : points * (line.heading == 1 ? 1.18 : 1.10)))
                             .bold(line.heading > 0 && style.face == .system)
                             .tracking(style.face == .pen ? 0.9 : 0.3)
                             .paperInk(curl,text:true)
@@ -363,13 +376,14 @@ struct MarkdownBody: View {
                                 }
                             }.padding(.bottom,line.heading == 1 ? 9 : 0)
                             .fixedSize(horizontal:false, vertical:true)
-                    }.font(style.font(points))
+                    }.font(style.face.font(points))
                         .frame(maxWidth:.infinity,alignment:centered ? .center : .leading)
                 }
             }
             if style.sketch == .bicycle || style.sketch == .smile {
-                InkSketch(kind:style.sketch ?? .smile).frame(width:84,height:63)
+                InkSketch(kind:style.sketch ?? .smile).frame(width:drawingHeight * 4/3,height:drawingHeight)
                     .paperInk(curl)
+                    .padding(.trailing,!compact && style.sketch == .bicycle ? 10 : 0)
                     .frame(maxWidth:.infinity,alignment:style.sketch == .smile ? .center:.trailing)
             }
         }.foregroundStyle(Color(rgb:style.ink)).tint(.blue)
