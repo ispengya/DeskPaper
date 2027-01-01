@@ -12,8 +12,8 @@ jobs:
     uses: ./.github/workflows/test.yml
 
   desktop-macos:
-    name: Mac desktop (Apple Silicon and Intel)
-    runs-on: macos-26-intel
+    name: Mac desktop (Apple Silicon)
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -25,10 +25,10 @@ jobs:
           ./scripts/dmg.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-desktop-darwin-universal
+          name: release-desktop-darwin-arm64
           path: |
-            dist/*.dmg
-            dist/*.dmg.sha256
+            dist/DeskPaper-*-arm64.dmg
+            dist/DeskPaper-*-arm64.dmg.sha256
           if-no-files-found: error
           compression-level: 0
 
@@ -39,4 +39,4 @@ jobs:
       contents: write
     uses: ./.github/workflows/publish-package.yml
     with:
-      artifact-name: release-desktop-darwin-universal
+      artifact-name: release-desktop-darwin-arm64

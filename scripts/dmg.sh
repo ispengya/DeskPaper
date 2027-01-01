@@ -14,9 +14,9 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p dist "$work/source"
-ARCHS="arm64 x86_64" BUILD_DIR="$work/source" ./build.sh
+BUILD_DIR="$work/source" ./build.sh
 ln -s /Applications "$work/source/Applications"
-name="DeskPaper-$version-universal.dmg"
+name="DeskPaper-$version-arm64.dmg"
 hdiutil create -fs HFS+ -volname DeskPaper -srcfolder "$work/source" -format UDZO "$work/$name"
 hdiutil verify "$work/$name"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$work/$name"
@@ -25,8 +25,7 @@ app="$work/mounted/DeskPaper.app"
 test "$(readlink "$work/mounted/Applications")" = /Applications
 codesign --verify --strict --deep "$app"
 for binary in "$app/Contents/MacOS/DeskPaper" "$app/Contents/PlugIns/DeskPaperFinder.appex/Contents/MacOS/DeskPaperFinder"; do
-    architectures=" $(lipo -archs "$binary") "
-    [[ "$architectures" == *" arm64 "* && "$architectures" == *" x86_64 "* ]] || exit 1
+    test "$(lipo -archs "$binary")" = arm64
 done
 hdiutil detach "$work/mounted"
 mounted=false

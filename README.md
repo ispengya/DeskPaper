@@ -18,7 +18,7 @@
 
 DeskPaper 是用 SwiftUI 和 AppKit 开发的原生 Mac 便签应用。每张纸都能单独拖动、叠放。打开其他应用时，窗口会盖住便签。回到桌面，它们还在原来的位置。正文、勾选状态、样式和布局自动保存在本机。
 
-**安装**　支持 macOS 14 及以上版本，适用于 Apple 芯片和 Intel Mac。打开 [DMG](https://github.com/ispengya/DeskPaper/releases/latest)，把 DeskPaper 拖入「应用程序」。当前版本使用临时签名，未经 Apple 公证，首次打开时 macOS 可能会拦截。
+**安装**　仅适用于搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。打开 [DMG](https://github.com/ispengya/DeskPaper/releases/latest)，把 DeskPaper 拖入「应用程序」。当前版本使用临时签名，未经 Apple 公证，首次打开时 macOS 可能会拦截。
 
 ## 桌面搭配
 
