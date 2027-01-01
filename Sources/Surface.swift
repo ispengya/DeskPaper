@@ -16,12 +16,12 @@ enum Stationery {
     static let pushPin = fastener("PushPin")
     static let paperClip = fastener("PaperClip")
 
-    // Crop out the printed fold. Keep the grain in a single, screen-sized buffer.
+    // Sample plain fibres below the printed adhesive band and left of the fold.
     private static let stock: CGImage = {
         let url = Bundle.main.url(forResource:"Paper",withExtension:"png")!
         let source = CGImageSourceCreateWithURL(url as CFURL,nil)!
         let image = CGImageSourceCreateImageAtIndex(source,0,nil)!
-        let crop = image.cropping(to:CGRect(x:53,y:image.height-45-1147,width:760,height:1147))!
+        let crop = image.cropping(to:CGRect(x:56,y:166,width:756,height:image.height-166-48))!
         let context = bitmap()
         context.interpolationQuality = .high
         context.draw(crop,in:CGRect(x:0,y:0,width:context.width,height:context.height))

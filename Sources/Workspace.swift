@@ -96,6 +96,7 @@ import IOSurface
         panel.level = .normal
         editing = id
         panel.makeKeyAndOrderFront(nil)
+        panel.surface?.focusEditor()
     }
     func finish() {
         guard let id = editing else { return }
@@ -183,6 +184,9 @@ final class StickyWindow: NSPanel, NSWindowDelegate {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .scrollWheel: surface?.activate()
+        case .keyDown where isKeyWindow && !(firstResponder is NSTextView):
+            // A toolbar click can leave the panel key without a text responder.
+            surface?.focusEditor()
         default: break
         }
         super.sendEvent(event)
@@ -206,6 +210,7 @@ final class StickyWindow: NSPanel, NSWindowDelegate {
         acceptsMouseMovedEvents = true
     }
     func windowDidResignKey(_ notification: Notification) { onBlur?() }
+    func windowDidBecomeKey(_ notification: Notification) { surface?.focusEditor() }
 }
 
 final class NoteHover: ObservableObject {
@@ -289,7 +294,7 @@ private final class NoteSurface: NSView {
             // Cap idle backing stores at 1.5 pixels/point. Editing uses the full display scale.
             renderer.scale = min(window?.backingScaleFactor ?? 2,1.5)
             // Leave the drag and hover bounds intact, but omit clear pixels outside the paper.
-            let inset = CGSize(width:20,height:note.style.fastener == .none ? 20 : 8)
+            let inset = CGSize(width:10,height:8)
             layer?.contentsScale = renderer.scale
             layer?.contentsGravity = .center
             if let surface = renderSurface(renderer,inset:inset) { layer?.contents = surface }
@@ -343,6 +348,13 @@ private final class NoteSurface: NSView {
     func setEditing(_ value: Bool) {
         editing = value
         refresh()
+    }
+    func focusEditor() {
+        guard editing, let window, window.isKeyWindow, let host else { return }
+        host.layoutSubtreeIfNeeded()
+        if let editor = host.editor, window.firstResponder !== editor {
+            window.makeFirstResponder(editor)
+        }
     }
     func refresh() {
         renderedSize = nil
@@ -413,11 +425,14 @@ private struct RestingNote: View {
 }
 
 private final class StickyHost: NSHostingView<DesktopNote> {
+    weak var editor: NSTextView?
     override func layout() {
         super.layout()
+        editor = nil
         // Switching between Markdown and TextEditor replaces the native scroll view.
         func styleScrollView(in view: NSView) {
             if let scroll = view as? NSScrollView {
+                if let text = scroll.documentView as? NSTextView { editor = text }
                 PaperScroller.install(in:scroll)
                 // Hide only the composited pixels. SwiftUI opacity would also
                 // disable first-click handling for checkboxes and links.
@@ -520,8 +535,7 @@ struct DesktopNote: View {
     var editing: Bool
     var live: Bool
     var id: UUID { note.id }
-    @ObservedObject var hover: NoteHover
-    @FocusState private var focused: Bool
+    let hover: NoteHover
 
     var body: some View {
         let n = note
@@ -536,8 +550,7 @@ struct DesktopNote: View {
             if editing {
                 TextEditor(text:Binding(get:{store.note(id)?.text ?? ""},set:{ text in store.change(id){ $0.text = text } }))
                     .scrollContentBackground(.hidden).font(.system(size:min(n.style.size,20)))
-                    .foregroundStyle(Color(rgb:n.style.ink)).focused($focused)
-                    .onAppear { DispatchQueue.main.async { if store.editing == id { focused = true } } }
+                    .foregroundStyle(Color(rgb:n.style.ink))
                     .onExitCommand { store.finish() }
                     .padding(.horizontal,round ? 44 : 14).padding(.top,round ? 48 : 34 + n.curl.topInset).padding(.bottom,round ? 48 : 18 + n.curl.bottomInset)
             } else {
@@ -551,16 +564,7 @@ struct DesktopNote: View {
             }
         }
         .overlay(alignment:.top) {
-            Handle().frame(height:41).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? 53 : 0)
-            if hover.inside || editing {
-                HStack(spacing:5) {
-                    if editing { control("checkmark", "完成编辑") { store.finish() } }
-                    else { control("plus", "新建便利贴") { store.create() } }
-                    Spacer()
-                    control("paintpalette", "便签样式") { store.show(1,for:id) }
-                    control("trash", "移除便签") { store.remove([id]) }
-                }.padding(.horizontal,round ? 52 : 6).padding(.top,round ? 19 : 5)
-            }
+            PaperToolbar(store:store,note:n,editing:editing,hover:hover)
         }
         .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
@@ -568,10 +572,60 @@ struct DesktopNote: View {
         .contextMenu { NoteActions(store:store,note:n) }
         .environment(\.colorScheme,.light)
     }
-    func control(_ symbol:String, _ title:String, action:@escaping ()->Void) -> some View {
+}
+
+// Pointer changes must not refresh TextEditor while the input method has marked text.
+private struct PaperToolbar: View {
+    let store: Workspace
+    let note: Note
+    let editing: Bool
+    @ObservedObject var hover: NoteHover
+
+    var body: some View {
+        let round = note.style.shape == .circle
+        let id = note.id
+        let curl = note.curl
+        let inset = curl.corner == .upper ? 7 + curl.extent(in:note.style.shape.size).width * 0.36 : 7
+        ZStack(alignment:.top) {
+            Handle().frame(height:41).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? 53 : 0)
+            if hover.inside || editing {
+                HStack(spacing:4) {
+                    if editing { PaperControl("checkmark", "完成编辑") { store.finish() } }
+                    else { PaperControl("plus", "新建便利贴") { store.create() } }
+                    Spacer()
+                    PaperControl("paintpalette", "便签样式") { store.show(1,for:id) }
+                    PaperControl("trash", "移除便签") { store.remove([id]) }
+                }
+                .padding(.leading,round ? 68 : (curl.left ? inset : 7))
+                .padding(.trailing,round ? 68 : (curl.left ? 7 : inset))
+                .padding(.top,round ? 21 : 4 + curl.topInset)
+            }
+        }
+    }
+}
+
+private struct PaperControl: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+    @ViewState private var hovered = false
+
+    init(_ symbol: String, _ title: String, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
         Button(action:action) {
-            Image(systemName:symbol).font(.system(size:12,weight:.medium)).frame(width:23,height:23)
-                .background(.white.opacity(0.68),in:Circle())
-        }.buttonStyle(.plain).background(CursorArea(cursor:.pointingHand)).help(title).accessibilityLabel(title)
+            Image(systemName:symbol)
+                .font(.system(size:13,weight:symbol == "checkmark" ? .bold : .medium))
+                .foregroundStyle(hovered && symbol == "trash" ? Color(rgb:0xB23D31) : Color(rgb:0x382C23).opacity(hovered ? 1 : 0.76))
+                .frame(width:27,height:27)
+                .background(.white.opacity(hovered ? 0.50 : 0),in:Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).background(CursorArea(cursor:.pointingHand))
+        .onHover { hovered = $0 }.help(title).accessibilityLabel(title)
     }
 }

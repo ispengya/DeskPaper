@@ -117,7 +117,7 @@ import SwiftUI
         precondition(panel.styleMask.contains(.nonactivatingPanel) && !panel.hidesOnDeactivate)
         precondition(panel.collectionBehavior.contains(.canJoinAllApplications))
         let frontApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        func click(_ id: UUID, at point: CGPoint) {
+        func click(_ id: UUID, at point: CGPoint, settle: Bool = true) {
             let panel = store.panels[id]!
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let click = NSEvent.mouseEvent(with:type, location:point,
@@ -125,7 +125,7 @@ import SwiftUI
                     context:nil, eventNumber:1, clickCount:1, pressure:1)!
                 NSApp.sendEvent(click)
             }
-            wait()
+            if settle { wait() }
         }
         func clickNote(_ id: UUID) {
             let panel = store.panels[id]!
@@ -168,6 +168,9 @@ import SwiftUI
         precondition(panel.noteCursor(at:box) == .pointingHand)
         precondition(panel.noteCursor(at:CGPoint(x:139,y:156)) == .iBeam)
         precondition(panel.noteCursor(at:CGPoint(x:170,y:304)) == .openHand)
+        for point in [CGPoint(x:44,y:293),CGPoint(x:256,y:304),CGPoint(x:287,y:306)] {
+            precondition(panel.noteCursor(at:point) == .pointingHand)
+        }
         hover(.mouseExited)
         precondition(surface.layer?.contents as AnyObject? === paper && surface.subviews.isEmpty)
         store.change(original.notes[1].id) { $0.text += "!" }
@@ -192,7 +195,9 @@ import SwiftUI
             precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         }
         print("PASS paper hit testing, checkbox center and edge without taking focus")
-        clickNote(id)
+        // Send the first key in the same run-loop turn as the click.
+        click(id,at:CGPoint(x:panel.frame.width/2,y:panel.frame.height/2),settle:false)
+        precondition(store.editing == id && panel.isKeyWindow && panel.firstResponder is NSTextView)
         let editor = panel.firstResponder as! NSTextView
         for (text,code) in [("z",UInt16(6)),("x",UInt16(7)),("c",UInt16(8))] {
             key(panel,text,code)
@@ -200,6 +205,18 @@ import SwiftUI
             precondition(editor.string == store.note(id)!.text)
         }
         precondition(editor.string.contains("zxc"))
+        panel.makeFirstResponder(nil)
+        key(panel,"v",9)
+        precondition(panel.firstResponder === editor && editor.string.contains("zxcv"))
+        let selection = NSRange(location:NSNotFound,length:0)
+        editor.setMarkedText("pin",selectedRange:NSRange(location:3,length:0),replacementRange:selection)
+        hover(.mouseEntered)
+        hover(.mouseExited)
+        precondition(editor.hasMarkedText() && panel.firstResponder === editor)
+        editor.insertText("拼",replacementRange:selection)
+        wait()
+        precondition(!editor.hasMarkedText() && editor.string.contains("拼") && store.note(id)?.text == editor.string)
+        print("PASS immediate typing, responder recovery and marked text across hover")
         store.change(id) { $0.text = original.notes[0].text }
         let second = original.notes[1].id
         clickNote(second)
@@ -294,11 +311,16 @@ import SwiftUI
         store.toggleVisibility()
         precondition(store.panels.values.allSatisfy { !$0.isVisible })
         store.library.defaults.fastener = .pin
+        store.library.defaults.shape = .circle
         store.create(at:CGPoint(x:270,y:560))
-        wait()
         let fresh = store.editing!
         let window = store.panels[fresh]!
         precondition(window.firstResponder is NSTextView)
+        key(window,"a",0)
+        precondition(store.note(fresh)?.text == "a")
+        for x in [112,190,221] {
+            precondition(window.noteCursor(at:CGPoint(x:x,y:270)) == .pointingHand)
+        }
         precondition(window.level == .normal && !store.hidden && store.library.notes.count == 8)
         precondition(store.note(fresh)?.style.fastener == .pin)
         store.change(fresh) { $0.text = "# 便签\n- [ ] 验证"; $0.style.tint = .peach; $0.style.fastener = .clip }

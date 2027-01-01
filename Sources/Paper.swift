@@ -193,12 +193,11 @@ struct Paper: View {
         let shape = PaperEdge(kind:style.shape,curl:curl)
         ZStack {
             if style.shadow {
-                let lift = (compact ? 2.0 : 3.0) * (0.65 + curl.lift * 0.7)
-                // Feather the edge without a full-window offscreen blur pass.
-                ForEach(0..<4) { i in
-                    shape.fill(style.tint.edgeColor.opacity(0.04))
-                        .offset(y:lift * (0.25 + 0.5 * CGFloat(i)))
-                }
+                // Trace the entire sheet. Keep the attachment and ink out of the shadow.
+                let scale: CGFloat = compact ? 0.68 : 1
+                shape.fill(Color(rgb:style.tint.hex))
+                    .shadow(color:Color(rgb:0x68513E).opacity(0.13),radius:1.8*scale,y:scale)
+                    .shadow(color:Color(rgb:0x725B45).opacity(0.17),radius:6*scale,y:3.5*scale)
             }
             PaperTexture(tint:style.tint)
                 .clipShape(shape)
@@ -221,7 +220,6 @@ struct Paper: View {
                 }.clipShape(shape)
             }
             PaperLighting(shape:shape,tint:style.tint).clipShape(shape)
-            if style.shape == .circle { Circle().stroke(.white.opacity(0.55),lineWidth:1) }
         }
         .overlay(alignment:.top) {
             PaperFastener(kind:style.fastener, compact:compact)
