@@ -22,6 +22,8 @@ jobs:
           swiftc --version
           bash -n build.sh
           bash -n scripts/dmg.sh
+          bash -n scripts/sparkle.sh
+          bash -n scripts/sign-update.sh
           plutil -lint Resources/Info.plist FinderExtension/Info.plist
           for key in CFBundleVersion CFBundleShortVersionString; do
             test "$(plutil -extract "$key" raw Resources/Info.plist)" = "$(plutil -extract "$key" raw FinderExtension/Info.plist)"

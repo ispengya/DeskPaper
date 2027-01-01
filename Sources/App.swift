@@ -25,6 +25,7 @@ import SwiftUI
             return
         }
         installMenus()
+        workspace.updates.check()
         let frame = NSScreen.main!.visibleFrame
         let rect = NSRect(x:0,y:0,width:min(1150,frame.width-60),height:min(710,frame.height-55))
         main = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -81,6 +82,10 @@ import SwiftUI
     @objc func newNote() { workspace.create() }
     @objc func styles() { workspace.show() }
     @objc func preferences() { workspace.showSettings() }
+    @objc func checkForUpdates() {
+        workspace.showSettings()
+        workspace.updates.check()
+    }
     @objc func visibility() { workspace.toggleVisibility() }
     @objc func restore() { workspace.undoRemoval() }
     func windowWillClose(_ notification: Notification) {
@@ -112,6 +117,7 @@ import SwiftUI
         }
         let app = submenu("DeskPaper")
         app.addItem(withTitle:"关于 DeskPaper",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        add(app,"检测更新…",#selector(checkForUpdates))
         add(app,"设置…",#selector(preferences),",")
         app.addItem(.separator())
         app.addItem(withTitle:"隐藏 DeskPaper",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")

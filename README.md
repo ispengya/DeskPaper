@@ -20,6 +20,8 @@ DeskPaper 是用 SwiftUI 和 AppKit 开发的原生 Mac 便签应用。每张纸
 
 **安装**　仅适用于搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。打开 [DMG](https://github.com/ispengya/DeskPaper/releases/latest)，把 DeskPaper 拖入「应用程序」。当前版本使用临时签名，未经 Apple 公证，首次打开时 macOS 可能会拦截。
 
+首次打开只显示样式编辑器。选好喜欢的搭配，点「贴到桌面」，第一张便签才会出现在桌面上。升级会保留已有便签和设置。
+
 ## 桌面搭配
 
 **春日散步** · 用图钉钉住想拍的画面，把下午茶的约定写在格纹纸上。云朵留给今天最后一件事。
@@ -91,7 +93,7 @@ DeskPaper 是用 SwiftUI 和 AppKit 开发的原生 Mac 便签应用。每张纸
 | [![蓝色票根上叠加邮戳水印和帆船手绘](design/readme/decoration.jpg)](design/readme/decoration.jpg) | [![单独调整一张浅绿吊牌便签，保留原来的拍摄清单](design/readme/single.jpg)](design/readme/single.jpg) |
 | 19 款手绘、9 种水印，可分别选「无」。水印也能和底纹叠加。 | 用图钉、胶带或回形针固定，也可以只留纸张和投影。 |
 | **默认样式 · 猫猫值班** | **设置 · 启动与桌面** |
-| [![猫耳纸和灵感搭配第二页](design/readme/editor.jpg)](design/readme/editor.jpg) | [![启动行为、桌面空间、访达扩展与本机数据设置](design/readme/settings.jpg)](design/readme/settings.jpg) |
+| [![猫耳纸和灵感搭配第二页](design/readme/editor.jpg)](design/readme/editor.jpg) | [![软件更新、启动行为、桌面空间、访达扩展与本机数据设置](design/readme/settings.jpg)](design/readme/settings.jpg) |
 | 左右翻页浏览 18 套搭配，点击缩略图应用整套样式。 | 选择启动时是否打开编辑器，以及是否在所有桌面空间显示同一组便签。 |
 
 ## 常用操作
@@ -107,6 +109,12 @@ DeskPaper 是用 SwiftUI 和 AppKit 开发的原生 Mac 便签应用。每张纸
 | 打开设置 | 点击样式窗口右上角的齿轮，或按 <kbd>⌘</kbd> <kbd>,</kbd> |
 
 这些组合键在 DeskPaper 位于前台时生效。使用其他应用时，可以直接从屏幕右上角的小花菜单新建便签。
+
+## 软件更新
+
+从 0.1.4 开始，DeskPaper 启动时会在后台检查正式版。也可以打开「设置 → 软件更新」，点击「检测更新」。发现新版后，点击「查看更新」阅读说明，确认后下载并安装。应用会验证更新清单和安装包的签名。
+
+使用 0.1.3 或更早版本时，请先从 [GitHub Releases](https://github.com/ispengya/DeskPaper/releases/latest) 下载一次新版 DMG。
 
 ## 数据与系统集成
 

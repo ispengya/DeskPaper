@@ -7,9 +7,16 @@
   <key>CFBundleIconFile</key><string>DeskPaper.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleVersion</key><string>4</string>
-  <key>CFBundleShortVersionString</key><string>0.1.3</string>
+  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>0.1.4</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>SUAllowsAutomaticUpdates</key><false/>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUFeedURL</key><string>https://github.com/ispengya/DeskPaper/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>XpHmjSzg+JduWYoxjaBMM/BW7pUoJofz6xTr1vhp6z4=</string>
+  <key>SURequireFeedBundleIdentifier</key><true/>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
   <!-- Release large temporary shadow buffers as paper dimensions change. -->
   <key>LSEnvironment</key><dict>
     <key>MallocLargeCache</key><string>0</string>

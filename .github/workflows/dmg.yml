@@ -23,12 +23,18 @@ jobs:
         run: |
           swiftc --version
           ./scripts/dmg.sh
+      - name: Sign and verify the update package and feed
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./scripts/sign-update.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-desktop-darwin-arm64
           path: |
             dist/DeskPaper-*-arm64.dmg
             dist/DeskPaper-*-arm64.dmg.sha256
+            dist/appcast.xml
           if-no-files-found: error
           compression-level: 0
 

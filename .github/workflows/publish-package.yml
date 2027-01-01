@@ -24,15 +24,24 @@ jobs:
         run: |
           dmg="DeskPaper-${TAG#v}-arm64.dmg"
           test -s "$dmg"
+          test -s appcast.xml
           sha256sum -c "$dmg.sha256"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          notes = ET.parse('appcast.xml').findtext('channel/item/description')
+          if not notes:
+              raise SystemExit('Missing release notes')
+          Path('notes.txt').write_text(notes + '\n\n仅适用于搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。首次安装请下载 DMG，将 DeskPaper 拖入「应用程序」。应用内更新使用独立签名，应用本身未经 Apple 公证。')
+          PY
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             options=()
             if [[ "$TAG" == *-* ]]; then
               options+=(--prerelease --latest=false)
             fi
-            gh release create "$TAG" "$dmg" "$dmg.sha256" --verify-tag --title "DeskPaper $TAG" \
-              --notes '仅适用于搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。打开 DMG，将 DeskPaper 拖入「应用程序」。此版本使用临时签名，未经 Apple 公证，macOS 可能会阻止首次打开。' \
+            gh release create "$TAG" "$dmg" "$dmg.sha256" appcast.xml --verify-tag --title "DeskPaper $TAG" \
+              --notes-file notes.txt \
               --generate-notes "${options[@]}"
           else
-            gh release upload "$TAG" --clobber "$dmg" "$dmg.sha256"
+            gh release upload "$TAG" --clobber "$dmg" "$dmg.sha256" appcast.xml
           fi

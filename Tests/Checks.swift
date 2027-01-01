@@ -134,9 +134,22 @@ import IOSurface
             }
         }
         print("PASS screen fit, fixed type size, four corner anchors and aspect ratios")
+        let firstLaunch = try Workspace(file:file)
+        let saved = try file.read()
+        precondition(firstLaunch.library == Library() && firstLaunch.panels.isEmpty && saved == firstLaunch.library)
+        let reopened = try Workspace(file:file)
+        precondition(reopened.library.notes.isEmpty)
+        var legacy = Library.examples(in:CGRect(x:0,y:0,width:1440,height:900))
+        legacy.openStyles = false
+        legacy.notes.append(Note(text:"自己的便签"))
+        try file.write(legacy)
+        let upgraded = try Workspace(file:file)
+        precondition(upgraded.library == legacy && upgraded.library.notes.filter { $0.sample }.count == 7)
+        print("PASS empty first launch, empty restart and existing notes and preferences preserved")
         // The remaining checks require a foreground desktop and real windows.
         if CommandLine.arguments.contains("--headless") { return }
         _ = NSApplication.shared
+        try file.write(Library.examples(in:NSScreen.main!.visibleFrame))
         let store = try Workspace(file:file)
         // Cover all four corners and bare edges in the same sample set each run.
         let papers = ["03ECE987-D9D1", "071C5321-E0FE", "01348BAE-8656", "0605CF43-CB07",
@@ -575,5 +588,25 @@ import IOSurface
         let unchanged = try String(contentsOf:file.url,encoding:.utf8)
         precondition(unchanged == "invalid")
         print("PASS corrupt file preserved")
+    }
+}
+
+private extension Library {
+    static func examples(in rect: CGRect) -> Library {
+        func demo(_ text: String, _ style: PaperStyle, _ x: CGFloat, _ y: CGFloat, _ lane: Lane = .memo) -> Note {
+            let size = style.fitted(to:rect.size).panelSize
+            let origin = CGPoint(x: rect.minX + x * (rect.width - size.width),
+                                 y: rect.maxY - size.height - y * (rect.height - size.height))
+            return Note(text: text, style: style, origin: origin, manual: lane, sample: true)
+        }
+        return Library(notes: [
+            demo("# 今天要做的事\n- [x] 整理照片\n- [ ] 寄明信片\n- [ ] 下班前去 **花店**", .init(), 0.04, 0.08),
+            demo("下班记得取快递！", .init(shape: .strip, tint: .peach, size: 24, fastener:.none), 0.16, 0.37, .todo),
+            demo("# 周末计划\n- [ ] 去海边骑车\n- [ ] 带上相机和水", .init(tint: .blue, size: 21, sketch:.bicycle, ruling:.lines), 0.91, 0.06),
+            demo("# 早晨清单\n- [x] 浇花\n- [x] 晨跑", .init(tint: .green, size:22), 0.77, 0.66),
+            demo("Slow morning", .init(shape: .torn, tint: .cream, size: 25, sketch:.coffee), 0.95, 0.83),
+            demo("# 旅行准备\n- [x] 订车票\n- [ ] 收拾行李", .init(tint:.violet, size:21), 0.06, 0.78),
+            demo("还书", .init(shape:.strip, size:24, fastener:.none), 0.52, 0.81, .done)
+        ])
     }
 }

@@ -609,11 +609,46 @@ private struct PreviewScroller: NSViewRepresentable {
     func updateNSView(_ view: Anchor, context: Context) {}
 }
 
+private struct UpdateSection: View {
+    @ObservedObject var updates: UpdateChecker
+    var body: some View {
+        Section("软件更新") {
+            HStack(spacing:12) {
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
+                    .accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:4) {
+                    Text("DeskPaper  \(updates.installed)").fontWeight(.medium)
+                    status.font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if updates.hasUpdate {
+                    Button { updates.offerUpdate() } label: {
+                        Label("查看更新",systemImage:"arrow.down.circle")
+                    }
+                }
+                Button { updates.check() } label: {
+                    Label(updates.status == .checking ? "正在检测…" : "检测更新",systemImage:"arrow.clockwise")
+                }.disabled(updates.status == .checking)
+            }.buttonStyle(LightActionStyle()).padding(.vertical,3)
+        }
+    }
+    @ViewBuilder private var status: some View {
+        switch updates.status {
+        case .idle: Text("启动时自动检测更新")
+        case .checking: Text("正在查询最新版本…")
+        case .current: Text("已是最新版本")
+        case .available(let release): Text("发现新版本 \(release) · Apple 芯片版")
+        case .failed: Text("暂时无法检测更新，请检查网络后重试")
+        }
+    }
+}
+
 struct Preferences: View {
     @ObservedObject var store: Workspace
     @ViewState private var enabled = FIFinderSyncController.isExtensionEnabled
     var body: some View {
         Form {
+            UpdateSection(updates:store.updates)
             Section("启动与桌面") {
                 Toggle("启动时打开样式编辑器",isOn:$store.library.openStyles)
                 Toggle("在所有桌面空间显示同一组便签",isOn:$store.library.shareSpaces)

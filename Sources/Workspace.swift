@@ -31,13 +31,14 @@ import Compression
     @Published var errorMessage: String?
     var panels: [UUID: StickyWindow] = [:]
     weak var main: NSWindow?
+    let updates = UpdateChecker()
     let file: LibraryFile
     private var pending: Task<Void, Never>?
 
     init(file: LibraryFile) throws {
         self.file = file
         let existing = try file.read()
-        library = existing ?? Library.examples(in: NSScreen.main!.visibleFrame)
+        library = existing ?? Library()
         if existing == nil { try file.write(library) }
     }
     func note(_ id: UUID) -> Note? { library.notes.first { $0.id == id } }
