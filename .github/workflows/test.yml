@@ -1,0 +1,33 @@
+name: Tests
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Swift checks
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check release configuration
+        run: |
+          swiftc --version
+          bash -n build.sh
+          bash -n scripts/dmg.sh
+          plutil -lint Resources/Info.plist FinderExtension/Info.plist
+          for key in CFBundleVersion CFBundleShortVersionString; do
+            test "$(plutil -extract "$key" raw Resources/Info.plist)" = "$(plutil -extract "$key" raw FinderExtension/Info.plist)"
+          done
+      - name: Run checks without desktop focus
+        run: ./test.sh --headless
+      - name: Compile app and Finder extension
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        run: ./build.sh

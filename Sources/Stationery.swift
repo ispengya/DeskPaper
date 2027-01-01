@@ -114,7 +114,7 @@ struct PaperPattern: View {
                 for row in 0...Int(h/11)+1 {
                     for column in -1...Int(w/36)+1 {
                         let x = CGFloat(column*36 + (row%2)*18), y = CGFloat(row*11)
-                        for r in [18.0,13,8] {
+                        for r:CGFloat in [18,13,8] {
                             p.move(to:CGPoint(x:x-r,y:y))
                             p.addQuadCurve(to:CGPoint(x:x+r,y:y),control:CGPoint(x:x,y:y-r*1.25))
                         }
@@ -197,7 +197,7 @@ struct PaperPattern: View {
             context.stroke(stem,with:ink,lineWidth:1.2)
             oval(-3,-18,6,12)
             for side in [-1.0,1.0] {
-                for height in [2.0,12] {
+                for height:CGFloat in [2,12] {
                     var leaf = Path(); leaf.move(to:CGPoint(x:0,y:height))
                     leaf.addQuadCurve(to:CGPoint(x:12*side,y:height-10),control:CGPoint(x:2*side,y:height-10))
                     leaf.addQuadCurve(to:CGPoint(x:0,y:height),control:CGPoint(x:11*side,y:height-1))

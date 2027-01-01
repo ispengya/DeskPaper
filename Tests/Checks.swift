@@ -134,6 +134,8 @@ import IOSurface
             }
         }
         print("PASS screen fit, fixed type size, four corner anchors and aspect ratios")
+        // The remaining checks require a foreground desktop and real windows.
+        if CommandLine.arguments.contains("--headless") { return }
         _ = NSApplication.shared
         let store = try Workspace(file:file)
         // Cover all four corners and bare edges in the same sample set each run.
