@@ -33,6 +33,9 @@ enum Stationery {
     }
 
     private static var sheets: [Tint:NSImage] = [:]
+    static func retainSheets(for tints: Set<Tint>) {
+        sheets = sheets.filter { tints.contains($0.key) }
+    }
     static func sheet(_ tint: Tint) -> NSImage {
         if let cached = sheets[tint] { return cached }
         let image: CGImage

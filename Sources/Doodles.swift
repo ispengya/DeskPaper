@@ -12,6 +12,9 @@ struct InkSketch: View {
     let kind: Sketch
     // Each decoration is identical on all papers. Draw it once at preview resolution.
     private static var images: [Sketch:CGImage] = [:]
+    static func retainImages(for sketches: Set<Sketch>) {
+        images = images.filter { sketches.contains($0.key) }
+    }
     private var image: CGImage {
         if let cached = Self.images[kind] { return cached }
         let renderer = ImageRenderer(content:drawing.frame(width:160,height:120))

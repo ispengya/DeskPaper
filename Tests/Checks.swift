@@ -1,4 +1,5 @@
 import SwiftUI
+import IOSurface
 
 @main struct Checks {
     @MainActor static func main() throws {
@@ -243,11 +244,26 @@ import SwiftUI
             precondition(NSWindow.windowNumber(at:screenPoint,belowWindowWithWindowNumber:0) == panel.windowNumber)
         }
         panel.level = StickyWindow.restingLevel
+        // Compare only visible BGRA bytes, excluding row padding. Unchecking a
+        // task must reproduce the original paper even when a shadow is reused.
+        func pixels() -> Data {
+            let buffer = surface.layer!.contents as! IOSurface
+            precondition(buffer.lock(options:.readOnly,seed:nil) == 0)
+            defer { buffer.unlock(options:.readOnly,seed:nil) }
+            var result = Data(capacity:buffer.height * buffer.width * 4)
+            for row in 0..<buffer.height {
+                let start = buffer.baseAddress.advanced(by:row * buffer.bytesPerRow)
+                result.append(start.assumingMemoryBound(to:UInt8.self),count:buffer.width * 4)
+            }
+            return result
+        }
+        let unchecked = pixels()
         for (point,checked) in [(box,true),(CGPoint(x:48,y:156),false)] {
             let previous = surface.layer?.contents as AnyObject?
             click(id, at:point)
             precondition(surface.layer?.contents != nil && surface.layer?.contents as AnyObject? !== previous)
             precondition(store.note(id)!.lines[2].checked == checked)
+            precondition((pixels() != unchecked) == checked)
             precondition(store.editing == nil && !panel.isKeyWindow && panel.level == StickyWindow.restingLevel)
             precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         }
@@ -332,6 +348,35 @@ import SwiftUI
         store.show()
         precondition(main.contentView != nil)
         try render(main,"styles")
+        func previewGrips(_ view:NSView) -> [PreviewCorner.Grip] {
+            if let grip = view as? PreviewCorner.Grip { return [grip] }
+            return view.subviews.flatMap(previewGrips)
+        }
+        let grips = previewGrips(main.contentView!)
+        precondition(grips.count == 4)
+        let previewGrip = grips.first { $0.control.corner == .bottomRight }!
+        func cornerEvent(_ type:NSEvent.EventType,_ point:CGPoint,clicks:Int = 1) -> NSEvent {
+            NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                               windowNumber:main.windowNumber,context:nil,eventNumber:1,clickCount:clicks,pressure:1)!
+        }
+        let previewStart = previewGrip.convert(CGPoint(x:15,y:15),to:nil)
+        let previewEnd = CGPoint(x:previewStart.x+22,y:previewStart.y-9)
+        let previewBefore = previewGrip.control.sheet.paperSize
+        let previewZoom = previewGrip.control.zoom
+        NSApp.sendEvent(cornerEvent(.leftMouseDown,previewStart))
+        NSApp.sendEvent(cornerEvent(.leftMouseDragged,previewEnd))
+        NSApp.sendEvent(cornerEvent(.leftMouseUp,previewEnd))
+        wait()
+        let previewAfter = store.library.defaults.paperSize
+        precondition(abs(previewAfter.width-previewBefore.width-44/previewZoom)<1)
+        precondition(abs(previewAfter.height-previewBefore.height-18/previewZoom)<1)
+        let resetPoint = previewGrip.convert(CGPoint(x:15,y:15),to:nil)
+        NSApp.sendEvent(cornerEvent(.leftMouseDown,resetPoint,clicks:2))
+        NSApp.sendEvent(cornerEvent(.leftMouseUp,resetPoint,clicks:2))
+        wait()
+        precondition(store.library.defaults.paperScale == nil)
+        precondition(store.note(id)?.style == original.notes[0].style)
+        print("PASS preview corner drag, double-click auto size and style isolation")
         precondition(FontSizeControl.parsed(" 23 ") == 23 && FontSizeControl.parsed("25.7") == 26)
         precondition(FontSizeControl.parsed("9") == 13 && FontSizeControl.parsed("99") == 32)
         precondition(FontSizeControl.parsed("nan") == nil && FontSizeControl.parsed("") == nil)
@@ -465,6 +510,26 @@ import SwiftUI
         precondition(store.flush())
         let resizedLibrary = try file.read()
         precondition(resizedLibrary == store.library)
+        let withShadow = pixels()
+        store.change(id) { $0.style.shadow = false }
+        wait()
+        precondition(pixels() != withShadow)
+        store.change(id) { $0.style.shadow = true }
+        wait()
+        precondition(pixels() == withShadow)
+        store.releasePreviewCaches()
+        store.change(id) { $0.style.tint = .blue }
+        wait()
+        precondition(pixels() != withShadow)
+        store.change(id) { $0.style.tint = beforeResize.style.tint }
+        wait()
+        precondition(pixels() == withShadow)
+        print("PASS identical pixels after reusing and clearing paper shadows")
+        let reset = NSEvent.mouseEvent(with:.leftMouseDown,location:ResizeCorner.bottomRight.point(in:panel.frame.size),
+            modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,
+            context:nil,eventNumber:1,clickCount:2,pressure:1)!
+        panel.sendEvent(reset)
+        precondition(store.note(id)?.style.paperScale == nil)
         store.library.defaults.paperScale = PaperScale(1.25)
         store.restoreSize(id)
         precondition(store.note(id)?.style.paperScale == PaperScale(1.25))

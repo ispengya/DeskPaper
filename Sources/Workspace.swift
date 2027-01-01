@@ -1,5 +1,6 @@
 import SwiftUI
 import IOSurface
+import Compression
 
 @MainActor final class Workspace: ObservableObject {
     @Published var library: Library {
@@ -67,6 +68,13 @@ import IOSurface
             errorMessage = "保存失败：" + error.localizedDescription
             return false
         }
+    }
+    func releasePreviewCaches() {
+        // Desktop surfaces own their rendered pixels. Keep only the source art
+        // that will be needed again by notes still on the desktop.
+        Stationery.retainSheets(for:Set(library.notes.map { $0.style.tint }).union([.cream]))
+        InkSketch.retainImages(for:Set(library.notes.compactMap { $0.style.sketch }))
+        ShadowCache.clear()
     }
     func show(for id: UUID? = nil) {
         styling = id
@@ -167,6 +175,7 @@ import IOSurface
         panels[n.id] = panel
         let id = n.id
         panel.onBlur = { [weak self] in if self?.editing == id { self?.finish() } }
+        panel.onAutomaticSize = { [weak self] in self?.change(id) { $0.style.paperScale = nil } }
         panel.onResize = { [weak self] frame,corner,delta,area in
             self?.resize(id,from:frame,corner:corner,delta:delta,in:area)
         }
@@ -258,16 +267,15 @@ enum ResizeCorner: CaseIterable {
     }
 }
 
-private struct ResizeHandles: View {
+// Keep a barely opaque hit surface for WindowServer on transparent corners.
+private struct ResizeHitAreas: View {
     @ObservedObject var hover: NoteHover
     var body: some View {
         if hover.inside {
             GeometryReader { proxy in
                 ForEach(ResizeCorner.allCases,id:\.self) { corner in
                     let pt = corner.point(in:proxy.size)
-                    Circle().fill(.white).overlay(Circle().strokeBorder(.black.opacity(0.35)))
-                        .frame(width:9,height:9).shadow(color:.black.opacity(0.18),radius:1,y:1)
-                        .background(Color.white.opacity(0.01).frame(width:24,height:24))
+                    Color.white.opacity(0.01).frame(width:24,height:24)
                         .position(x:pt.x,y:proxy.size.height-pt.y)
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
@@ -280,6 +288,7 @@ final class StickyWindow: NSPanel, NSWindowDelegate {
     fileprivate let cursorAreas = NSHashTable<CursorArea.Region>.weakObjects()
     fileprivate var surface: NoteSurface? { contentView as? NoteSurface }
     private var resizeDrag: (corner:ResizeCorner, frame:CGRect, start:CGPoint, area:CGRect)?
+    var onAutomaticSize: (() -> Void)?
     var onResize: ((CGRect,ResizeCorner,CGSize,CGRect) -> Void)?
     private func resizeCorner(at point:CGPoint) -> ResizeCorner? {
         ResizeCorner.allCases.first { corner in
@@ -289,6 +298,7 @@ final class StickyWindow: NSPanel, NSWindowDelegate {
     }
     private func handleResize(_ event:NSEvent) -> Bool {
         if event.type == .leftMouseDown, let corner = resizeCorner(at:event.locationInWindow) {
+            if event.clickCount == 2 { onAutomaticSize?(); return true }
             let area = (screen ?? NSScreen.main!).visibleFrame.insetBy(dx:4,dy:4)
             resizeDrag = (corner,frame,convertPoint(toScreen:event.locationInWindow),area)
             surface?.dragging = true
@@ -377,6 +387,64 @@ final class PaperScroller: NSScroller {
     }
 }
 
+// Cache only the unmarked paper silhouette. Resizing back to a previous size,
+// typing and toggling a task can reuse the exact same two blurred shadows.
+@MainActor private enum ShadowCache {
+    struct Key: Hashable {
+        let size: CGSize
+        let scale: CGFloat
+        let stride: Int
+        let shape: SheetShape
+        let curl: PaperCurl
+        let tint: Tint
+    }
+    // FIFO across all notes. Do not retain full-size buffers for old dimensions.
+    private static var images: [Key:Data] = [:]
+    private static var order: [Key] = []
+    private static var bytes = 0
+    private static let limit = 4 * 1024 * 1024
+
+    static func clear() {
+        images.removeAll()
+        order.removeAll()
+        bytes = 0
+    }
+
+    static func restore(_ key: Key, into surface: IOSurface) -> Bool {
+        guard let data = images[key] else { return false }
+        let count = surface.bytesPerRow * surface.height
+        let pixels = surface.baseAddress.assumingMemoryBound(to:UInt8.self)
+        let written = data.withUnsafeBytes { source in
+            compression_decode_buffer(pixels,count,source.baseAddress!.assumingMemoryBound(to:UInt8.self),source.count,nil,COMPRESSION_LZ4)
+        }
+        guard written == count else {
+            memset(pixels,0,count)
+            return false
+        }
+        return true
+    }
+
+    static func save(_ key: Key, from surface: IOSurface) {
+        guard images[key] == nil else { return }
+        let count = surface.bytesPerRow * surface.height
+        let pixels = surface.baseAddress.assumingMemoryBound(to:UInt8.self)
+        // Limit temporary space too. Oversize results simply bypass the cache.
+        var buffer = Data(count:128 * 1024)
+        let used = buffer.withUnsafeMutableBytes { dst in
+            compression_encode_buffer(dst.baseAddress!.assumingMemoryBound(to:UInt8.self),dst.count,pixels,count,nil,COMPRESSION_LZ4)
+        }
+        guard used > 0 else { return }
+        while bytes + used > limit || order.count >= 96 {
+            let oldest = order.removeFirst()
+            if let dropped = images.removeValue(forKey:oldest) { bytes -= dropped.count }
+        }
+        order.append(key)
+        // Copy the compressed prefix so a small entry never holds the scratch buffer.
+        images[key] = buffer.withUnsafeBytes { Data(bytes:$0.baseAddress!,count:used) }
+        bytes += used
+    }
+}
+
 // Keep the same paper and ink on screen while hover controls come and go.
 // Editors and overflowing notes keep a native viewport instead.
 private final class NoteSurface: NSView {
@@ -416,23 +484,24 @@ private final class NoteSurface: NSView {
         guard !live else { layer?.contents = nil; renderedSize = nil; return }
         guard renderedSize != bounds.size || layer?.contents == nil else { return }
         autoreleasepool {
-            let content = RestingNote(note:note).frame(width:bounds.width,height:bounds.height)
-            let renderer = ImageRenderer(content:content)
             // Cap idle backing stores at 1.5 pixels/point. Editing uses the full display scale.
-            renderer.scale = min(window?.backingScaleFactor ?? 2,1.5)
-            // Leave the drag and hover bounds intact, but omit clear pixels outside the paper.
+            let scale = min(window?.backingScaleFactor ?? 2,1.5)
+            // Leave the drag and hover bounds intact, but omit transparent margins.
             let inset = CGSize(width:10,height:8)
-            layer?.contentsScale = renderer.scale
+            layer?.contentsScale = scale
             layer?.contentsGravity = .center
-            if let surface = renderSurface(renderer,inset:inset) { layer?.contents = surface }
-            else if let image = renderer.cgImage { layer?.contents = image }
+            if let surface = renderSurface(scale:scale,inset:inset) { layer?.contents = surface }
+            else {
+                let renderer = ImageRenderer(content:RestingNote(note:note).frame(width:bounds.width,height:bounds.height))
+                renderer.scale = scale
+                if let image = renderer.cgImage { layer?.contents = image }
+            }
             renderedSize = bounds.size
         }
     }
 
     // Draw into the compositor's BGRA buffer to avoid retaining a second CGImage per panel.
-    private func renderSurface(_ renderer: ImageRenderer<some View>, inset: CGSize) -> IOSurface? {
-        let scale = renderer.scale
+    private func renderSurface(scale: CGFloat, inset: CGSize) -> IOSurface? {
         let w = Int((bounds.width-2*inset.width)*scale), h = Int((bounds.height-2*inset.height)*scale)
         guard w > 0, h > 0 else { return nil }
         let properties: [IOSurfacePropertyKey:Any] = [.width:w,.height:h,.bytesPerElement:4,.pixelFormat:0x42475241]
@@ -445,9 +514,38 @@ private final class NoteSurface: NSView {
                                  bitmapInfo:format) else { return nil }
         cg.scaleBy(x:scale,y:scale)
         cg.translateBy(x:-inset.width,y:-inset.height)
+        var foreground = note
+        if note.style.shadow {
+            drawShadow(in:cg,surface:surface,scale:scale)
+            foreground.style.shadow = false
+        }
+        let content = RestingNote(note:foreground).frame(width:bounds.width,height:bounds.height)
+        let renderer = ImageRenderer(content:content)
+        renderer.scale = scale
         renderer.render(rasterizationScale:scale) { _, draw in draw(cg) }
         cg.flush()
         return surface
+    }
+
+    // Always composite at the original size and scale. A resize that misses the
+    // cache uses the same SwiftUI shadows as the live paper, including mid-drag.
+    private func drawShadow(in cg: CGContext, surface: IOSurface, scale: CGFloat) {
+        let key = ShadowCache.Key(size:bounds.size,scale:scale,stride:surface.bytesPerRow,
+                                  shape:note.style.shape,curl:note.curl,tint:note.style.tint)
+        if ShadowCache.restore(key,into:surface) { return }
+        let edge = PaperEdge(kind:note.style.shape,curl:note.curl)
+        let shadow = PaperShadow(shape:edge,tint:note.style.tint)
+            .rotationEffect(.degrees(note.style.tilt))
+            .padding(.horizontal,30).padding(.vertical,33)
+            .environment(\.colorScheme,.light)
+            .frame(width:bounds.width,height:bounds.height)
+        let background = ImageRenderer(content:shadow)
+        background.scale = scale
+        cg.saveGState()
+        background.render(rasterizationScale:scale) { _, draw in draw(cg) }
+        cg.restoreGState()
+        cg.flush()
+        ShadowCache.save(key,from:surface)
     }
 
     private func needsScrolling() -> Bool {
@@ -693,7 +791,7 @@ struct DesktopNote: View {
         .coordinateSpace(.named(PaperRelief.space))
         .rotationEffect(.degrees(editing ? 0 : n.style.tilt))
         .padding(.horizontal,30).padding(.vertical,33)
-        .overlay { ResizeHandles(hover:hover) }
+        .overlay { ResizeHitAreas(hover:hover) }
         .contextMenu {
             Button("编辑原文") { store.edit(id) }
             Button("便签样式…") { store.show(for:id) }

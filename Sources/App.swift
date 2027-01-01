@@ -85,6 +85,7 @@ import SwiftUI
     @objc func restore() { workspace.undoRemoval() }
     func windowWillClose(_ notification: Notification) {
         main.contentView = nil
+        workspace.releasePreviewCaches()
         // Return unused layout allocations once AppKit finishes closing the editor.
         DispatchQueue.main.async { malloc_zone_pressure_relief(nil,0) }
     }
@@ -130,7 +131,7 @@ import SwiftUI
         add(windows,"撤销移除便签",#selector(restore))
         NSApp.mainMenu = top
         status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        status.button?.image = Self.monogram()
+        status.button?.image = Self.tulip()
         status.button?.toolTip = "DeskPaper"
         let menu = NSMenu()
         menu.delegate = self
@@ -145,20 +146,33 @@ import SwiftUI
         menu.addItem(withTitle:"退出 DeskPaper",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"")
         status.menu = menu
     }
-    static func monogram() -> NSImage {
-        let logo = NSImage(size:NSSize(width:20,height:19), flipped:true) { _ in
-            let p = NSBezierPath()
-            p.move(to:.init(x:4,y:4)); p.curve(to:.init(x:5,y:16.6),controlPoint1:.init(x:19,y:-4),controlPoint2:.init(x:26,y:14))
-            p.line(to:.init(x:8.5,y:3.1))
-            p.move(to:.init(x:1.5,y:11)); p.line(to:.init(x:5,y:16)); p.line(to:.init(x:13,y:8))
-            p.lineWidth = 2.1
-            p.lineCapStyle = .round
-            p.lineJoinStyle = .round
-            NSColor.black.setStroke()
-            p.stroke()
+    static func tulip() -> NSImage {
+        let image = NSImage(size:NSSize(width:18,height:19),flipped:true) { _ in
+            let bloom = NSBezierPath()
+            bloom.move(to:.init(x:9,y:10))
+            bloom.curve(to:.init(x:3.6,y:2.7),controlPoint1:.init(x:4.7,y:10),controlPoint2:.init(x:3,y:6.7))
+            bloom.curve(to:.init(x:6.7,y:4),controlPoint1:.init(x:4,y:2.1),controlPoint2:.init(x:5.9,y:3.3))
+            bloom.curve(to:.init(x:9,y:1.3),controlPoint1:.init(x:7.2,y:3),controlPoint2:.init(x:8.5,y:1.3))
+            bloom.curve(to:.init(x:11.3,y:4),controlPoint1:.init(x:9.5,y:1.3),controlPoint2:.init(x:10.8,y:3))
+            bloom.curve(to:.init(x:14.4,y:2.7),controlPoint1:.init(x:12.1,y:3.3),controlPoint2:.init(x:14,y:2.1))
+            bloom.curve(to:.init(x:9,y:10),controlPoint1:.init(x:15,y:6.7),controlPoint2:.init(x:13.3,y:10))
+            bloom.close()
+            bloom.move(to:.init(x:9,y:10)); bloom.line(to:.init(x:9,y:17))
+            bloom.lineWidth = 1.6
+            bloom.lineJoinStyle = .round
+            bloom.lineCapStyle = .round
+            NSColor.black.set()
+            bloom.stroke()
+            for sign in [-1.0,1.0] {
+                let leaf = NSBezierPath()
+                leaf.move(to:.init(x:9,y:17))
+                leaf.curve(to:.init(x:9+7*sign,y:11),controlPoint1:.init(x:9+sign,y:13),controlPoint2:.init(x:9+4*sign,y:11))
+                leaf.curve(to:.init(x:9,y:17),controlPoint1:.init(x:9+7*sign,y:14.5),controlPoint2:.init(x:9+4*sign,y:17))
+                leaf.fill()
+            }
             return true
         }
-        logo.isTemplate = true
-        return logo
+        image.isTemplate = true
+        return image
     }
 }

@@ -33,7 +33,7 @@ extension Typeface {
 }
 
 // Keep the paper grain upright. Only the outline and the light on it change sides.
-struct PaperCurl: Equatable {
+struct PaperCurl: Hashable {
     enum Corner { case upper, lower }
     var corner: Corner? = .lower
     var left = false
@@ -303,6 +303,20 @@ struct PaperEdge: Shape {
     }
 }
 
+// Shared by desktop snapshots and live SwiftUI views.
+struct PaperShadow: View {
+    let shape: PaperEdge
+    let tint: Tint
+    var compact = false
+
+    var body: some View {
+        let scale: CGFloat = compact ? 0.68 : 1
+        shape.fill(Color(rgb:tint.hex))
+            .shadow(color:Color(rgb:0x68513E).opacity(0.13),radius:1.8*scale,y:scale)
+            .shadow(color:Color(rgb:0x725B45).opacity(0.17),radius:6*scale,y:3.5*scale)
+    }
+}
+
 struct Paper: View {
     var style: PaperStyle
     var curl = PaperCurl()
@@ -310,13 +324,7 @@ struct Paper: View {
     var body: some View {
         let shape = PaperEdge(kind:style.shape,curl:curl)
         ZStack {
-            if style.shadow {
-                // Trace the entire sheet. Keep the attachment and ink out of the shadow.
-                let scale: CGFloat = compact ? 0.68 : 1
-                shape.fill(Color(rgb:style.tint.hex))
-                    .shadow(color:Color(rgb:0x68513E).opacity(0.13),radius:1.8*scale,y:scale)
-                    .shadow(color:Color(rgb:0x725B45).opacity(0.17),radius:6*scale,y:3.5*scale)
-            }
+            if style.shadow { PaperShadow(shape:shape,tint:style.tint,compact:compact) }
             PaperTexture(tint:style.tint)
                 .clipShape(shape)
             if style.ruling != .plain || style.watermark != nil {

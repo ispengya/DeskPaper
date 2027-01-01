@@ -24,6 +24,8 @@ struct Inspector: View {
     @ViewState private var section = Section.paper
     @ViewState private var expandedShapes = false
     @ViewState private var previous: PaperStyle?
+    @ViewState private var resizing = false
+    @ViewState private var customSize = false
 
     var body: some View {
         HStack(spacing:0) {
@@ -38,7 +40,7 @@ struct Inspector: View {
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
                     .padding(.horizontal,22).padding(.vertical,13)
                 ScrollView {
-                    VStack(alignment:.leading,spacing:section == .paper ? 9 : 17) {
+                    VStack(alignment:.leading,spacing:17) {
                         switch section {
                         case .paper: paperOptions
                         case .text: textOptions
@@ -109,10 +111,24 @@ struct Inspector: View {
                 .frame(width:size.width,height:size.height)
                 .background(Paper(style:s,curl:curl))
                 .coordinateSpace(.named(PaperRelief.space))
-                .scaleEffect(scale).rotationEffect(.degrees(s.tilt)).offset(y:6)
-            }.overlay(alignment:.topLeading) {
-                Label(target == nil ? "新便签默认样式" : "当前便签样式",systemImage:"eye")
-                    .font(.system(size:13,weight:.medium)).foregroundStyle(.secondary).padding(22)
+                .scaleEffect(scale)
+                .frame(width:size.width*scale,height:size.height*scale)
+                .overlay {
+                    ForEach(ResizeCorner.allCases,id:\.self) { corner in
+                        PreviewCorner(corner:corner,sheet:s,zoom:scale,scale:style.paperScale,resizing:$resizing)
+                            .frame(width:30,height:30)
+                            .offset(x:(corner.left ? -1 : 1)*size.width*scale/2,
+                                    y:(corner.top ? -1 : 1)*size.height*scale/2)
+                    }
+                }
+                .rotationEffect(.degrees(s.tilt)).offset(y:14)
+            }.overlay(alignment:.top) {
+                HStack {
+                    Label(target == nil ? "新便签默认样式" : "当前便签样式",systemImage:"eye")
+                        .font(.system(size:13,weight:.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    sizeMenu
+                }.padding(.horizontal,22).padding(.top,15)
             }
         }
     }
@@ -122,33 +138,36 @@ struct Inspector: View {
         return (store.main?.screen ?? NSScreen.main!).visibleFrame.insetBy(dx:4,dy:4).size
     }
 
-    private var scaleControl: some View {
-        let selected = style.wrappedValue.paperScale
-        let effective = selected ?? PaperScale.automatic(in:availableArea)
-        let scale = Binding<CGFloat>(get:{ effective.x },set:{ style.paperScale.wrappedValue = PaperScale(($0*20).rounded()/20) })
-        let custom = effective.x != effective.y
-        let size = style.wrappedValue.fitted(to:availableArea).paperSize
-        let value = custom ? "\(Int(size.width)) × \(Int(size.height))" : "\(Int((effective.x*100).rounded()))%"
-        return VStack(spacing:6) {
-            HStack {
-                heading("纸张大小", value)
-                Button { style.paperScale.wrappedValue = nil } label: {
-                    HStack(spacing:3) {
-                        if selected == nil { Image(systemName:"checkmark").font(.system(size:10,weight:.semibold)) }
-                        Text("自动")
-                    }
-                }.controlSize(.small).help("根据所在屏幕的可用空间调整纸张大小")
+    private var sizeMenu: some View {
+        let requested = style.wrappedValue.paperScale
+        let sheet = style.wrappedValue.fitted(to:availableArea)
+        let dimensions = "\(Int(sheet.paperSize.width)) × \(Int(sheet.paperSize.height))"
+        let title = requested.map { $0.x == $0.y ? "\(Int(($0.x * 100).rounded()))%" : dimensions } ?? "自动适配"
+        return Menu {
+            Button { style.paperScale.wrappedValue = nil } label: {
+                if requested == nil { Label("自动适配",systemImage:"checkmark") } else { Text("自动适配") }
             }
-            HStack(spacing:8) {
-                Slider(value:scale,in:PaperScale.limits).accessibilityLabel("纸张大小")
-                ForEach([75,100,125,150],id:\.self) { percent in
-                    Button("\(percent)%") { scale.wrappedValue = CGFloat(percent)/100 }
-                        .buttonStyle(.plain).font(.system(size:11,weight:.medium)).monospacedDigit()
-                        .padding(.horizontal,5).frame(height:22)
-                        .background(Chrome.selection.opacity(selected == PaperScale(CGFloat(percent)/100) ? 0.13 : 0.045),in:RoundedRectangle(cornerRadius:6))
+            Divider()
+            ForEach([75,100,125,150,200],id:\.self) { percent in
+                let option = PaperScale(CGFloat(percent)/100)
+                Button { style.paperScale.wrappedValue = option } label: {
+                    if requested == option { Label("\(percent)%",systemImage:"checkmark") }
+                    else { Text("\(percent)%") }
                 }
             }
-        }
+            Divider()
+            Button("自定义大小…") { customSize = true }
+        } label: {
+            Label(resizing ? dimensions : title,systemImage:"arrow.up.left.and.arrow.down.right")
+        }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+            .font(.system(size:12,weight:.medium)).monospacedDigit().foregroundStyle(Chrome.selection)
+            .padding(.horizontal,8).frame(height:26)
+            .background(.white.opacity(0.85),in:RoundedRectangle(cornerRadius:7))
+            .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(.black.opacity(0.07)))
+            .accessibilityLabel("纸张大小，\(title)").help("拖动纸角调整大小，双击纸角恢复自动适配")
+            .popover(isPresented:$customSize,arrowEdge:.bottom) {
+                CustomSizeEditor(style:style,initial:sheet)
+            }
     }
 
     private let four = Array(repeating:GridItem(.flexible(),spacing:6),count:4)
@@ -195,7 +214,6 @@ struct Inspector: View {
                 }
             }
         }
-        scaleControl
         VStack(alignment:.leading,spacing:9) {
             heading("纸张颜色",s.tint.rawValue)
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:3),count:8),spacing:7) {
@@ -305,6 +323,89 @@ struct Inspector: View {
             }
         }
     }
+}
+
+private struct CustomSizeEditor: View {
+    @Binding var style: PaperStyle
+    @ViewState private var width: String
+    @ViewState private var height: String
+    @Environment(\.dismiss) private var dismiss
+    init(style:Binding<PaperStyle>,initial:PaperStyle) {
+        _style = style
+        _width = ViewState(initialValue:String(Int(initial.paperSize.width)))
+        _height = ViewState(initialValue:String(Int(initial.paperSize.height)))
+    }
+    private var scale: PaperScale? {
+        let base = style.shape.size
+        guard let w = Int(width), let h = Int(height) else { return nil }
+        let desired = PaperScale(CGFloat(w)/base.width,CGFloat(h)/base.height).constrained(for:style.shape)
+        guard Int((base.width*desired.x).rounded()) == w,
+              !style.shape.freeResize || Int((base.height*desired.y).rounded()) == h else { return nil }
+        return desired
+    }
+    private var linkedHeight: String {
+        guard let scale else { return "—" }
+        return String(Int((style.shape.size.height * scale.y).rounded()))
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("自定义大小").font(.headline)
+            HStack(spacing:8) {
+                TextField("宽",text:$width).frame(width:58)
+                Image(systemName:style.shape.freeResize ? "multiply" : "link").foregroundStyle(.secondary)
+                TextField("高",text:style.shape.freeResize ? $height : .constant(linkedHeight))
+                    .frame(width:58).disabled(!style.shape.freeResize)
+                Text("pt").foregroundStyle(.secondary)
+            }.textFieldStyle(.roundedBorder).monospacedDigit()
+            Text(style.shape.freeResize ? "宽高可分别调整 · 75%–200%" : "调整宽度时等比例缩放 · 75%–200%")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("应用") {
+                    if let scale { style.paperScale = scale; dismiss() }
+                }.keyboardShortcut(.defaultAction).disabled(scale == nil)
+            }
+        }.padding(16).fixedSize()
+    }
+}
+
+// Track in window coordinates so moving the hit area while dragging never feeds
+// the view's own displacement back into the next mouse event.
+struct PreviewCorner: NSViewRepresentable {
+    let corner: ResizeCorner
+    let sheet: PaperStyle
+    let zoom: CGFloat
+    @Binding var scale: PaperScale?
+    @Binding var resizing: Bool
+
+    final class Grip: NSView {
+        var control: PreviewCorner
+        private var start: (point:CGPoint,control:PreviewCorner)?
+        init(_ control:PreviewCorner) { self.control = control; super.init(frame:.zero) }
+        required init?(coder:NSCoder) { fatalError() }
+        override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds,cursor:control.corner.cursor) }
+        override func mouseDown(with event:NSEvent) {
+            if event.clickCount == 2 { control.scale = nil; return }
+            start = (event.locationInWindow,control)
+        }
+        override func mouseDragged(with event:NSEvent) {
+            guard let start else { return }
+            let origin = start.control
+            // The preview grows symmetrically around its center.
+            let delta = CGSize(width:2*(event.locationInWindow.x-start.point.x)/origin.zoom,
+                               height:2*(event.locationInWindow.y-start.point.y)/origin.zoom)
+            let frame = CGRect(origin:.zero,size:origin.sheet.panelSize)
+            let value = origin.corner.resized(frame,shape:origin.sheet.shape,delta:delta,in:.infinite).scale
+            control.resizing = true
+            control.scale = value
+            origin.corner.cursor.set()
+        }
+        override func mouseUp(with event:NSEvent) { start = nil; control.resizing = false }
+    }
+    func makeNSView(context:Context) -> Grip { Grip(self) }
+    func updateNSView(_ view:Grip,context:Context) { view.control = self }
 }
 
 struct PresetShelf: View {
