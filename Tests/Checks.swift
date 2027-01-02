@@ -181,6 +181,22 @@ import IOSurface
         // The remaining checks require a foreground desktop and real windows.
         if CommandLine.arguments.contains("--headless") { return }
         _ = NSApplication.shared
+        for face in [Typeface.pen, .system, .kai] where face.available {
+            let task = Note(text:"- [ ] 看电影",style:PaperStyle(face:face,size:20))
+            let renderer = ImageRenderer(content:MarkdownBody(note:task,paperCurl:PaperCurl()) { _ in }
+                .frame(width:160).padding(8))
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage:renderer.cgImage!)
+            func inkCenter(_ columns: Range<Int>) -> CGFloat {
+                let rows = (0..<bitmap.pixelsHigh).filter { y in
+                    columns.contains { bitmap.colorAt(x:$0,y:y)!.alphaComponent > 0.5 }
+                }
+                return CGFloat(rows.first! + rows.last!) / (2 * renderer.scale)
+            }
+            let delta = inkCenter(0..<60) - inkCenter(70..<240)
+            precondition(abs(delta) <= 1.5,"\(face.rawValue) checkbox offset \(delta) pt")
+        }
+        print("PASS checkbox and first-line ink alignment")
         try file.write(Library.examples(in:NSScreen.main!.visibleFrame))
         let store = try Workspace(file:file)
         // Cover all four corners and bare edges in the same sample set each run.
