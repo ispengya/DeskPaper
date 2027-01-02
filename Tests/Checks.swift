@@ -18,6 +18,38 @@ import IOSurface
         note.text = "纯文本 [x]"
         precondition(note.progress == (0,0))
         print("PASS Markdown, Unicode, CRLF, checklists")
+        func formatted(_ format:MarkdownFormat, _ text:String, _ selection:NSRange? = nil) -> String {
+            let edit = format.edit(text,selection:selection ?? NSRange(location:0,length:text.utf16.count))
+            return (text as NSString).replacingCharacters(in:edit.range,with:edit.replacement)
+        }
+        let numbered = "1. 写代码\n2. 看综艺"
+        let tasks = "- [ ] 写代码\n- [ ] 看综艺"
+        precondition(formatted(.task,numbered) == tasks)
+        precondition(formatted(.task,tasks) == "写代码\n看综艺")
+        precondition(formatted(.numbered,tasks) == numbered)
+        precondition(formatted(.bullet,"# 周末\n买花") == "- 周末\n- 买花")
+        precondition(formatted(.heading,"  - 出门") == "  # 出门")
+        let mixed = "  * [X] 拍照 📷\r\n\r\n寄信\r\n"
+        precondition(formatted(.task,mixed + "明天",NSRange(location:0,length:mixed.utf16.count)) == "  * [X] 拍照 📷\r\n\r\n- [ ] 寄信\r\n明天")
+        let caret = MarkdownFormat.task.edit("📷买花",selection:NSRange(location:2,length:0))
+        precondition(caret.selection == NSRange(location:8,length:0))
+        let blank = MarkdownFormat.task.edit("📷\n",selection:NSRange(location:3,length:0))
+        precondition(blank.replacement == "- [ ] " && blank.selection == NSRange(location:9,length:0))
+        print("PASS Markdown toolbar formats, selection, preserved checks and line endings")
+        func pressingReturn(_ text:String) -> String? {
+            let end = NSRange(location:text.utf16.count,length:0)
+            guard let edit = MarkdownFormat.continueList(text,selection:end) else { return nil }
+            let result = (text as NSString).replacingCharacters(in:edit.range,with:edit.replacement)
+            precondition(edit.selection == NSRange(location:result.utf16.count,length:0))
+            return result
+        }
+        precondition(pressingReturn("  * [x] 买花") == "  * [x] 买花\n  - [ ] ")
+        precondition(pressingReturn("出发\r\n- 📷") == "出发\r\n- 📷\r\n- ")
+        precondition(pressingReturn("9. 游泳") == "9. 游泳\n10. ")
+        precondition(pressingReturn("- 买花\n- ") == "- 买花\n")
+        precondition(pressingReturn("# 标题") == nil)
+        precondition(pressingReturn("普通文本") == nil)
+        print("PASS Return continues lists, resets checks and exits empty items")
         func paperID(_ prefix: String) -> UUID {
             UUID(uuidString:prefix + "-4000-8000-000000000000")!
         }
@@ -318,6 +350,54 @@ import IOSurface
         precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontApp)
         store.library = original
         print("PASS single click focuses the editor without switching apps")
+        store.change(id) {
+            $0.style = PaperStyle(shape:.ticket,tint:.blue,face:.system,size:18,ink:0x243B50,paperScale:PaperScale(1))
+            $0.style.sketch = .boat
+            $0.style.watermark = .post
+            $0.text = numbered
+        }
+        store.edit(id)
+        wait()
+        let ticket = panel.firstResponder as! NSTextView
+        try render(panel,"markdown-edit")
+        let toolbarY = panel.frame.height - 50
+        let taskButton = CGPoint(x:82,y:toolbarY)
+        ticket.selectAll(nil)
+        click(id,at:taskButton)
+        precondition(ticket.string == tasks && store.note(id)?.progress.total == 2)
+        precondition(panel.firstResponder === ticket)
+        try render(panel,"markdown-tasks")
+        ticket.undoManager?.undo()
+        wait()
+        precondition(ticket.string == numbered && store.note(id)?.text == numbered)
+        ticket.undoManager?.redo()
+        wait()
+        precondition(ticket.string == tasks)
+        ticket.selectAll(nil)
+        click(id,at:CGPoint(x:113,y:toolbarY))
+        precondition(ticket.string == "- 写代码\n- 看综艺")
+        click(id,at:CGPoint(x:144,y:toolbarY))
+        precondition(ticket.string == numbered)
+        click(id,at:CGPoint(x:175,y:toolbarY))
+        precondition(ticket.string == "# 写代码\n# 看综艺")
+        click(id,at:taskButton)
+        precondition(ticket.string == tasks)
+        ticket.setSelectedRange(NSRange(location:tasks.utf16.count,length:0))
+        key(panel,"\r",36)
+        precondition(store.note(id)?.text == tasks + "\n- [ ] ")
+        key(panel,"\r",36)
+        precondition(ticket.string == tasks + "\n")
+        click(id,at:CGPoint(x:51,y:toolbarY))
+        precondition(store.editing == nil && store.note(id)?.progress.total == 2)
+        wait()
+        try render(panel,"markdown-done")
+        let savedTasks = try file.read()?.notes.first { $0.id == id }
+        precondition(savedTasks?.text == tasks + "\n")
+        click(id,at:CGPoint(x:65,y:panel.frame.height-77))
+        precondition(store.editing == nil && store.note(id)?.text == "- [x] 写代码\n- [ ] 看综艺\n")
+        store.library = original
+        wait()
+        print("PASS edit toolbar, list continuation, focus and saved tasks")
         store.change(id) { $0.text = String(repeating:"- [ ] 长清单\n", count:20) }
         wait()
         func checkScrolling() {
@@ -567,8 +647,11 @@ import IOSurface
         let fresh = store.editing!
         let window = store.panels[fresh]!
         precondition(window.firstResponder is NSTextView)
+        try render(window,"markdown-circle")
+        click(fresh,at:CGPoint(x:130,y:270))
+        precondition(store.note(fresh)?.text == "- [ ] ")
         key(window,"a",0)
-        precondition(store.note(fresh)?.text == "a")
+        precondition(store.note(fresh)?.text == "- [ ] a")
         for x in [112,190,221] {
             precondition(window.noteCursor(at:CGPoint(x:x,y:270)) == .pointingHand)
         }

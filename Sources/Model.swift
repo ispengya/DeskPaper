@@ -183,13 +183,91 @@ struct Line: Identifiable {
         if let m = string.firstMatch(of: Self.task) {
             checked = m.1 != " "
             body.removeFirst(m.0.count)
-        } else if let m = string.firstMatch(of: /^(#{1,6})\s+/) {
+        } else if let m = string.firstMatch(of: /^\s*(#{1,6})\s+/) {
             heading = m.1.count
             body.removeFirst(m.0.count)
         } else if let m = string.firstMatch(of: /^\s*([-+*]|[0-9]+[.)])\s+/) {
             bullet = m.1.count == 1 ? "•" : String(m.1)
             body.removeFirst(m.0.count)
         }
+    }
+
+    var format: MarkdownFormat? {
+        if checked != nil { return .task }
+        if heading > 0 { return .heading }
+        if let bullet { return bullet == "•" ? .bullet : .numbered }
+        return nil
+    }
+}
+
+typealias MarkdownEdit = (range: NSRange, replacement: String, selection: NSRange)
+
+enum MarkdownFormat: CaseIterable {
+    case task, bullet, numbered, heading
+
+    func edit(_ text: String, selection: NSRange) -> MarkdownEdit {
+        let source = text as NSString
+        var start = 0, end = 0
+        source.getLineStart(&start, end:nil, contentsEnd:&end, for:selection)
+        let range = NSRange(location:start,length:end-start)
+        let block = source.substring(with:range)
+        let rows = block.split(omittingEmptySubsequences:false, whereSeparator: \.isNewline)
+        let lines = rows.enumerated().filter { rows.count == 1 || !$0.element.allSatisfy(\.isWhitespace) }
+            .map { Line($0.offset, String($0.element)) }
+        let remove = lines.allSatisfy { $0.format == self }
+        var replacement = ""
+        var cursor = block.startIndex
+        var caret = selection.location
+        for (offset, line) in lines.enumerated() {
+            if !remove && self != .numbered && line.format == self { continue }
+            let row = rows[line.id]
+            let indent = row.prefix(while: \.isWhitespace)
+            replacement += block[cursor..<indent.endIndex]
+            if !remove {
+                switch self {
+                case .task: replacement += "- [ ] "
+                case .bullet: replacement += "- "
+                case .numbered: replacement += "\(offset + 1). "
+                case .heading: replacement += "# "
+                }
+            }
+            let body = line.format == nil ? row.dropFirst(indent.count) : line.body[...]
+            if selection.length == 0 {
+                let oldStart = range.location + row.utf16.count - body.utf16.count
+                caret = range.location + replacement.utf16.count + max(0, caret - oldStart)
+            }
+            replacement += body
+            cursor = row.endIndex
+        }
+        replacement += block[cursor...]
+        let updated = selection.length == 0 ? NSRange(location: caret, length: 0)
+            : NSRange(location: range.location, length: replacement.utf16.count)
+        return (range, replacement, updated)
+    }
+
+    static func continueList(_ text: String, selection: NSRange) -> MarkdownEdit? {
+        guard selection.length == 0 else { return nil }
+        let source = text as NSString
+        var start = 0, end = 0, contentsEnd = 0
+        source.getLineStart(&start, end:&end, contentsEnd:&contentsEnd, for:selection)
+        guard selection.location == contentsEnd else { return nil }
+        let range = NSRange(location:start,length:contentsEnd-start)
+        let row = source.substring(with:range)
+        let line = Line(0,row)
+        let marker: String
+        switch line.format {
+        case .task: marker = "- [ ] "
+        case .bullet: marker = "- "
+        case .numbered:
+            guard let bullet = line.bullet, let number = Int(bullet.dropLast()), number < Int.max else { return nil }
+            marker = "\(number + 1)\(bullet.suffix(1)) "
+        default: return nil
+        }
+        if line.body.isEmpty { return (range, "", NSRange(location:start,length:0)) }
+        let newline = contentsEnd < end ? source.substring(with:NSRange(location:contentsEnd,length:end-contentsEnd))
+            : String(text.last(where: \.isNewline) ?? "\n")
+        let replacement = newline + row.prefix(while: \.isWhitespace) + marker
+        return (selection, replacement, NSRange(location:contentsEnd+replacement.utf16.count,length:0))
     }
 }
 

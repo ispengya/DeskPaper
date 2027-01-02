@@ -322,9 +322,14 @@ final class StickyWindow: NSPanel, NSWindowDelegate {
         if handleResize(event) { return }
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .scrollWheel: surface?.activate()
-        case .keyDown where isKeyWindow && !(firstResponder is NSTextView):
-            // A toolbar click can leave the panel key without a text responder.
-            surface?.focusEditor()
+        case .keyDown where isKeyWindow:
+            if !(firstResponder is NSTextView) { surface?.focusEditor() }
+            if event.characters == "\r", event.modifierFlags.isDisjoint(with:[.command,.control,.option,.shift]),
+               let editor = firstResponder as? NSTextView, !editor.hasMarkedText(),
+               let edit = MarkdownFormat.continueList(editor.string,selection:editor.selectedRange()) {
+                editor.applyMarkdownEdit(edit)
+                return
+            }
         default: break
         }
         super.sendEvent(event)
@@ -580,6 +585,13 @@ private final class NoteSurface: NSView {
             window.makeFirstResponder(editor)
         }
     }
+    func apply(_ format: MarkdownFormat) {
+        // SwiftUI can restore the old TextEditor binding during the button action.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, editing, let editor = host?.editor, !editor.hasMarkedText() else { return }
+            editor.applyMarkdownEdit(format.edit(editor.string,selection:editor.selectedRange()))
+        }
+    }
     func refresh() {
         renderedSize = nil
         if !editing { scrollable = needsScrolling() }
@@ -666,6 +678,15 @@ private final class StickyHost: NSHostingView<DesktopNote> {
         styleScrollView(in:self)
     }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+}
+
+private extension NSTextView {
+    func applyMarkdownEdit(_ edit: MarkdownEdit) {
+        if let window, window.firstResponder !== self { window.makeFirstResponder(self) }
+        insertText(edit.replacement,replacementRange:edit.range)
+        setSelectedRange(edit.selection)
+        scrollRangeToVisible(edit.selection)
+    }
 }
 
 extension StickyWindow {
@@ -810,41 +831,82 @@ struct DesktopNote: View {
     }
 }
 
+private extension MarkdownFormat {
+    var control: (symbol:String, title:String) {
+        switch self {
+        case .task: return ("checklist", "待办")
+        case .bullet: return ("list.bullet", "无序列表")
+        case .numbered: return ("list.number", "编号列表")
+        case .heading: return ("number", "标题")
+        }
+    }
+}
+
 // Pointer changes must not refresh TextEditor while the input method has marked text.
 private struct PaperToolbar: View {
     let store: Workspace
     let note: Note
     let editing: Bool
     @ObservedObject var hover: NoteHover
+    private let dragGap: CGFloat = 12
 
     var body: some View {
         let shape = note.style.shape
         let round = [.circle,.cat,.cloud,.arch,.tag].contains(shape)
         let factor = note.style.paperSize.height / shape.size.height
-        let controlInset = min(68,note.style.paperSize.width*0.23)
+        let width = note.style.paperSize.width
+        let spacing: CGFloat = round && editing ? 0 : 4
+        let step = PaperControl.size + spacing
+        let controlInset = editing ? min(68,width*0.22,(width-4*step-dragGap)/2) : min(68,width*0.23)
         let gripHeight: CGFloat = shape == .cat ? 71*factor : (shape == .cloud ? 60*factor : 41)
         let id = note.id
         let curl = note.curl
         let inset = curl.corner == .upper ? 7 + curl.extent(in:note.style.paperSize).width * 0.36 : 7
+        let leading = round ? controlInset : (curl.left ? inset : 7)
+        let trailing = round ? controlInset : (curl.left ? 7 : inset)
         ZStack(alignment:.top) {
             Handle().frame(height:gripHeight).background(CursorArea(cursor:.openHand)).padding(.top,-17).padding(.horizontal,round ? min(53,note.style.paperSize.width*0.15) : 0)
             if hover.inside || editing {
-                HStack(spacing:4) {
-                    if editing { PaperControl("checkmark", "完成编辑") { store.finish() } }
-                    else { PaperControl("plus", "新建便利贴") { store.create() } }
-                    Spacer()
+                HStack(spacing:spacing) {
+                    if editing {
+                        PaperControl("checkmark", "完成编辑") { store.finish() }
+                        let slots = Int((width-leading-trailing-dragGap)/step) - 3
+                        formatControls(slots:max(1,slots))
+                    } else { PaperControl("plus", "新建便利贴") { store.create() } }
+                    Spacer(minLength:dragGap)
                     PaperControl("paintpalette", "便签样式") { store.show(for:id) }
                     PaperControl("trash", "移除便签") { store.remove([id]) }
                 }
-                .padding(.leading,round ? controlInset : (curl.left ? inset : 7))
-                .padding(.trailing,round ? controlInset : (curl.left ? 7 : inset))
+                .padding(.leading,leading)
+                .padding(.trailing,trailing)
                 .padding(.top,shape == .cat || shape == .cloud ? 36*factor : (round ? 21*factor : 4 + curl.topInset))
             }
+        }
+    }
+
+    @ViewBuilder private func formatControls(slots:Int) -> some View {
+        let formats = MarkdownFormat.allCases
+        let visible = slots >= formats.count ? formats.count : slots-1
+        ForEach(formats.prefix(visible),id:\.self) { format in
+            PaperControl(format.control.symbol,format.control.title) { store.panels[note.id]?.surface?.apply(format) }
+        }
+        if visible < formats.count {
+            Menu {
+                ForEach(formats.dropFirst(visible),id:\.self) { format in
+                    Button(format.control.title,systemImage:format.control.symbol) { store.panels[note.id]?.surface?.apply(format) }
+                }
+            } label: {
+                Image(systemName:"ellipsis.circle").font(.system(size:13,weight:.medium))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .foregroundStyle(Color(rgb:0x382C23).opacity(0.76)).frame(width:PaperControl.size,height:PaperControl.size)
+            .background(CursorArea(cursor:.pointingHand)).help("Markdown 格式").accessibilityLabel("Markdown 格式")
         }
     }
 }
 
 private struct PaperControl: View {
+    static let size: CGFloat = 27
     let symbol: String
     let title: String
     let action: () -> Void
@@ -861,7 +923,7 @@ private struct PaperControl: View {
             Image(systemName:symbol)
                 .font(.system(size:13,weight:symbol == "checkmark" ? .bold : .medium))
                 .foregroundStyle(hovered && symbol == "trash" ? Color(rgb:0xB23D31) : Color(rgb:0x382C23).opacity(hovered ? 1 : 0.76))
-                .frame(width:27,height:27)
+                .frame(width:Self.size,height:Self.size)
                 .background(.white.opacity(hovered ? 0.50 : 0),in:Circle())
                 .contentShape(Rectangle())
         }
