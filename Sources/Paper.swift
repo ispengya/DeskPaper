@@ -453,7 +453,7 @@ struct MarkdownBody: View {
             if note.text.isEmpty { Text("点此开始书写…").opacity(0.52).font(style.face.font(points)).paperInk(curl,text:true) }
             else {
                 ForEach(note.lines) { line in
-                    HStack(alignment: .top, spacing:13) {
+                    HStack(alignment: line.checked != nil ? .firstTextBaseline : .top, spacing:13) {
                         if manualDone && line.id == 0 {
                             Image(systemName:"checkmark").bold().foregroundStyle(Color(rgb:0x439441)).paperInk(curl)
                         }
@@ -462,11 +462,12 @@ struct MarkdownBody: View {
                                 PenCheck(checked:checked).stroke(Color(rgb:style.ink),style:StrokeStyle(lineWidth:points*0.077,lineCap:.round,lineJoin:.round))
                                     .frame(width:points*0.78,height:points*0.78)
                                     .paperInk(curl)
-                                    .padding(.top,points*0.22).padding(.horizontal,1)
+                                    .padding(.horizontal,1)
                                     .padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .background { if desktop { CursorArea(cursor:.pointingHand) } }
                                 .padding(.horizontal,-6).padding(.vertical,-3)
+                                .alignmentGuide(.firstTextBaseline) { $0.height/2 + points*0.32 }
                                 .accessibilityLabel(checked ? "取消勾选" : "勾选")
                         } else if let bullet = line.bullet { Text(bullet).paperInk(curl) }
                         let attributed = try? AttributedString(markdown: line.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
